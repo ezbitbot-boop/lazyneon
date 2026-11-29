@@ -3,6 +3,8 @@
 - ulw: sensitive checks and security audits now use the v3 flag/fail rule (`skills/ulw/references/sensitive-check-v3.md`): v2 plus a decision rule that makes requirement violations `fail` and keeps unproven anomalies `flag`. On 120 unseen synthetic cases exact verdicts rose from 101 to 107 (Neon) and 99 to 107 (comparison model), with 0 missed fails and 0 invented citations; measured outside the Antigravity host (see `docs/model-routing.md`, Verdict rule v3). v2 is kept as the measured baseline.
 - classify-task: the rule version is read from the role's `prompt` field (`verdictRuleVersion`); output is `prompt: "v3"` and `apply v3 flag/fail rule`.
 - Tests: every role prompt that names a rule file must point to an existing file, and the classifier's rule version must match the routing data.
+- routing: Gemini app measurements 2026-11-27..29 (app only, not `/ulw` tiers) recorded in `docs/model-routing.md` and in the notes of `plan`, `implementation`, `long_execution`, `parallel_workers`, `tool_first`, `final_review` and `verdict_review`. On 13 hard tasks Neon plan → Hydrogen execute passed 13/13 against 11/13 for either model alone; on 40 hard OCR images Neon and Carbon had CER 0.0% and Hydrogen 1.1% (digits added on vertical text). Models, fallbacks and gates are unchanged.
+- ulw: batch-size rule (Carbon 2–4 tasks or 10 OCR images per batch, Neon adversarial review at most 2 cases, check output files because large batches fail silently) and OCR rule (Neon, Carbon as alternative, no Hydrogen for vertical text or numbers).
 
 # 0.4.4 — 2026-11-26
 

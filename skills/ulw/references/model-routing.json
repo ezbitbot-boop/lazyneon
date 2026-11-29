@@ -1,6 +1,6 @@
 {
-	"version": "2026-11-26-neon",
-	"status": "[미측정] Google 공식 Neon orchestration + Hydrogen workers; pass rates unmeasured. Argon removed on owner request 2026-11-20.",
+	"version": "2026-11-29-neon",
+	"status": "[미측정] Google 공식 Neon orchestration + Hydrogen workers; host pass rates unmeasured. Gemini app measurements 2026-11-27..29 (plan/execute split, hard OCR, adversarial review; app only, not /ulw tiers) are in docs/model-routing.md. Argon removed on owner request 2026-11-20.",
 	"selection_rule": "Maximize pass rate first. Among arms tied for the best pass rate within sampling noise, pick the fewest tokens and quota, then the fastest. Never trade pass rate for savings.",
 	"common_rule": "코드·문서·증거에 대한 주장마다 파일:줄(또는 해시·오프셋) 근거를 붙인다. 배율·건수·합계·diff 통계·오류 메시지 같은 구체 값은 실행한 명령 출력에서만 적고, 확인하지 못했으면 '추정'이라고 표시한다.",
 	"common_rule_source": "false-claims-1115: 5,251 claims, repeats were invented run commands (3), comments trusted over code (2), unexecuted numbers (3)",
@@ -19,7 +19,7 @@
 		},
 		"plan": {
 			"model": "gemini-4-neon-high",
-			"note": "[미측정] high baseline; xhigh only with evidenced failed_verification, interface_change or conflicting_evidence.",
+			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Gemini app, 13 hard synthetic tasks: Neon plan → Hydrogen execute 13/13 (one grader false positive excluded) vs Neon alone 11/13 and Hydrogen alone 11/13, so multi-step implementation plans in Neon first. high baseline; xhigh only with evidenced failed_verification, interface_change or conflicting_evidence.",
 			"fallback": "gemini-4-neon-high",
 			"never": [
 				"gemini-4-hydrogen"
@@ -28,7 +28,7 @@
 		},
 		"final_review": {
 			"model": "gemini-4-neon-high",
-			"note": "[미측정] high baseline; xhigh only with evidenced failed_verification, interface_change or conflicting_evidence.",
+			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Gate stays Neon. Gemini app adversarial review of 8 synthetic documents (4 wrong, 4 right): Neon fixed 3/4 and kept 4/4 only in batches of ≤2 (4-case batches ended with no output twice); Carbon fixed 4/4 and kept 4/4, but is not a gate model here (no subagent tier reaches it, ~20 min per 2–4-task batch, larger batches end with no output). A Neon review stage after plan → execute changed 0 of 13 tasks. high baseline; xhigh only with evidenced failed_verification, interface_change or conflicting_evidence.",
 			"fallback": "gemini-4-neon-high",
 			"never": [
 				"gemini-4-hydrogen"
@@ -66,19 +66,19 @@
 			"never": [
 				"gemini-4-hydrogen"
 			],
-			"note": "[미측정] high baseline; xhigh only with evidenced failed_verification, interface_change or conflicting_evidence.",
+			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Gate stays Neon. Gemini app adversarial review of 8 synthetic documents (4 wrong, 4 right): Neon fixed 3/4 and kept 4/4 only in batches of ≤2; Carbon fixed 4/4 and kept 4/4 in small batches but is not a gate model here. high baseline; xhigh only with evidenced failed_verification, interface_change or conflicting_evidence.",
 			"fallback": "gemini-4-neon-high",
 			"recommended_level": "high"
 		},
 		"implementation": {
 			"model": "gemini-4-neon-high",
-			"note": "[미측정] Google 출시 글의 고판단 Orchestrator 권고 기반. 기본 high 배정; 성능 실측 전.",
+			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Gemini app, 13 hard synthetic tasks: Neon alone 11/13, Hydrogen alone 11/13, Neon plan → Hydrogen execute 13/13 (one grader false positive excluded). Multi-step work: Neon plan gate first, then execute; subagents mode sends execution to Hydrogen workers. Single-session split is docs-only (docs/model-routing.md). 기본 high 배정.",
 			"fallback": "gemini-4-neon-medium",
 			"recommended_level": "high"
 		},
 		"long_execution": {
 			"model": "gemini-4-hydrogen-high",
-			"note": "[미측정] Neon plans/verifies; Hydrogen execution workers only, never a gate.",
+			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Neon plans/verifies; Hydrogen execution workers only, never a gate. Gemini app, 13 hard synthetic tasks: executing a Neon plan 13/13 (one grader false positive excluded), Hydrogen alone 11/13 (evidence line numbers off). Not for OCR of vertical text (added digits).",
 			"recommended_level": "high"
 		},
 		"pii_inject_docfmt": {
@@ -101,7 +101,7 @@
 		"tool_first": {
 			"model": "gemini-4-neon-medium",
 			"rule": "OCR/STT 절차: skills/ulw/references/media-transcription.md를 읽고 따른다.",
-			"note": "[미측정] routine/collection/mechanical: Neon medium 권장; 정확도·비용 실측 전.",
+			"note": "[앱 실측 2026-11-27..29 OCR; 호스트·STT 미측정] Gemini app, 40 hard synthetic OCR images (tesseract CER 44.5%): Neon CER 0.0%, 0 real number errors (40 images in one batch); Carbon CER 0.0%, numbers 460/460 in 10-image batches (alternative); Hydrogen CER 1.1%, adds digits on vertical text (not for vertical text or numbers). Invented lines 0 for all. routine/collection: Neon medium 권장.",
 			"stt_model": "gemini-4-neon-medium",
 			"fallback": "gemini-4-neon-medium",
 			"recommended_level": "medium"
@@ -125,7 +125,7 @@
 		},
 		"parallel_workers": {
 			"model": "gemini-4-hydrogen-high",
-			"note": "[미측정] Neon plans/verifies; Hydrogen execution workers only, never a gate.",
+			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Neon plans/verifies; Hydrogen execution workers only, never a gate. Gemini app, 13 hard synthetic tasks: executing a Neon plan 13/13 (one grader false positive excluded), Hydrogen alone 11/13. Not for OCR of vertical text (added digits).",
 			"recommended_level": "high"
 		}
 	},
