@@ -171,7 +171,7 @@ Stop 단계의 자기 점검은 기본으로 켜져 있다. 최종 답변에 근
 
 라우팅의 단일 기준은 `skills/ulw/references/model-routing.json`이다. Neon이 판단하고 일반 작업의 Hydrogen 워커(`flash`)가 수집·구현한다. 서브에이전트 `pro`는 이름과 달리 Hydrogen XHigh로 실행되므로(antigravity-cli #1824, #1710) Neon 판단은 서브에이전트로 넘기지 않고 Neon 세션이 직접 한다. 비-Neon 세션에서 Neon이 필요한 단계는 위임하지 않고 거부하며 모델 선택기에서 Gemini 4 Neon을 고르라고 안내한다. PII·민감정보·보안 감사·포렌식 판정·증거 자료가 있는 작업은 `delegation: "forbidden"`으로, 서브에이전트와 Orchestrator 없이 모든 단계를 Neon 단독 세션에서 처리한다. 호스트가 보고한 Neon 세션이 필요한 티어 이상이면 게이트는 `in_session`, `pending`으로 배정한다. 분류는 검증 PASS가 아니며 실행 근거가 필요하다. Neon high 기준선이며 근거 있는 해당 게이트 승격 시에만 `xhigh 권장, high로 진행`을 안내한다. 미보고 수준은 `[미확인]` 안내 후 진행한다. SessionStart 보고 모델은 `.lazyneon/session-model.json`에 저장되어 분류 CLI와 공유된다. Antigravity 안의 Neon 컨텍스트는 최대 512K 토큰이다([모델 문서](https://antigravity.google/docs/models)). 호스트 매핑과 모델 성능은 [미측정]이다.
 
-Antigravity CLI 1.5.17부터 커스텀 에이전트가 처리하는 대화(`agy --agent <이름>`·`agy acp --agent <이름>` 실행, 플러그인 에이전트와 그 서브에이전트)에는 기본 에이전트보다 높은 quota 비율이 적용된다. Google은 [antigravity-cli #1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)을 의도된 동작으로 닫았고 비율은 밝히지 않았다(보고자 측정: 1.5.16 대비 토큰당 4.00×). LazyNeon 코어는 커스텀 에이전트를 제공하지 않으므로 `--agent` 없이 실행한다. 동반 플러그인 `lazyneon-workspace`의 `humanize-korean`은 플러그인 에이전트(`agents/humanize-*.md`)를 호출한다. 기본 세션에서 부른 이 호출에 높은 비율이 적용되는지는 [미확인]이다. 자세한 내용은 [model-routing.md](docs/model-routing.md)에 있다.
+Antigravity CLI 1.5.17부터 커스텀 에이전트가 처리하는 대화에는 기본 에이전트보다 높은 quota 비율이 적용된다. Google은 [antigravity-cli #1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)을 의도된 동작으로 닫으면서 그 범위를 `.agents/agents/*`, 플러그인 에이전트, 그 서브에이전트가 실행하는 대화로 설명했고 비율은 밝히지 않았다(보고자 측정: `agy acp --agent <이름>` 실행에서 1.5.16 대비 토큰당 4.00×). 기본 에이전트와 내장 에이전트는 바뀌지 않았다고 했다. LazyNeon 코어는 커스텀 에이전트를 제공하지 않으므로 `--agent` 없이 실행한다. 동반 플러그인 `lazyneon-workspace`의 `humanize-korean`은 플러그인 에이전트(`agents/humanize-*.md`)에 일을 맡긴다. `--agent` 없이 연 기본 세션에서 이 위임이 높은 비율로 계산되는지는 [미확인]이다. 자세한 내용은 [model-routing.md](docs/model-routing.md)에 있다.
 
 ## Updates
 
@@ -181,7 +181,7 @@ Antigravity CLI 1.5.17부터 커스텀 에이전트가 처리하는 대화(`agy 
 LazyNeon update available: <old7> → <new7> (N commits). Run: <one-line command>
 ```
 
-업데이트는 두 단계다(Mac 터미널, Windows PowerShell 모두 같다). ZIP으로 받은 폴더에서는 동작하지 않는다. 먼저 미리보기를 실행한다. origin/main을 fetch해 두 버전 사이의 커밋 목록, 바뀔 내용 전체를 보여 주는 `git diff` 명령, 대상 커밋의 전체 SHA가 든 적용 명령을 출력하고 아무것도 바꾸지 않는다. `git log -p`와 달리 끝점 diff는 merge 커밋에만 있는 변경도 보여 준다.
+업데이트는 두 단계다(Mac 터미널, Windows PowerShell 모두 같다). ZIP으로 받은 폴더에서는 동작하지 않는다. 지금 설치본에 이 두 단계 방식이 아직 없다면(`update --to`를 모르는 이전 버전) 아래 '이전 버전 설치본' 절차를 먼저 따른다. 먼저 미리보기를 실행한다. origin/main을 fetch해 두 버전 사이의 커밋 목록, 바뀔 내용 전체를 보여 주는 `git diff` 명령, 대상 커밋의 전체 SHA가 든 적용 명령을 출력하고 아무것도 바꾸지 않는다. `git log -p`와 달리 끝점 diff는 merge 커밋에만 있는 변경도 보여 준다.
 
 ```sh
 node bin/lazyneon update
@@ -195,7 +195,7 @@ node bin/lazyneon update --to <SHA>
 
 `--to`는 40자 전체 SHA만 받는다. 그 커밋이 지금도 origin/main 이력에 있어야 하고 현재 HEAD에서 fast-forward되어야 한다. 검토 뒤에 origin/main이 더 움직여도 검토한 커밋까지만 올린다. 검토하지 않은 새 HEAD를 따라가지 않으려는 장치다. 서명이나 릴리스 태그 검증은 하지 않으므로 신뢰의 근거는 저장소 이력과 사람의 diff 검토다. 로컬 변경이나 미추적 파일이 있으면 거부한다. 갱신이 무시된(.gitignore) 로컬 파일을 덮어써야 하면 그 파일을 알리고 거부한다. 로컬 커밋과 원격 이력이 갈라졌을 때도 거부한다. stash, rebase, 강제 덮어쓰기는 하지 않는다. 알림에 나오는 명령에는 설치 경로가 포함되어 있다. `config/local.json`은 Git이 무시하는 파일이라 업데이트에 영향을 주지 않는다.
 
-이 방식이 들어오기 전 버전의 설치본은 이번 업데이트를 받을 때 아직 예전 `update`(바로 origin/main HEAD로 fast-forward)를 실행한다. 그 한 번도 검토하려면 설치 폴더에서 예전 `update` 대신 다음을 차례로 실행한다(Mac 터미널, Windows PowerShell 모두 같다). 두 SHA를 먼저 적어 두고 검토와 적용에 같은 SHA를 쓴다. 그 사이에 세션 확인이 `FETCH_HEAD`를 바꿔도 검토하지 않은 커밋이 들어오지 않는다.
+이전 버전 설치본: 이 방식이 들어오기 전 버전은 이번 업데이트를 받을 때 아직 예전 `update`(바로 origin/main HEAD로 fast-forward)를 실행한다. 그 한 번도 검토하려면 설치 폴더에서 예전 `update` 대신 다음을 차례로 실행한다(Mac 터미널, Windows PowerShell 모두 같다). 두 SHA를 먼저 적어 두고 검토와 적용에 같은 SHA를 쓴다. 그 사이에 세션 확인이 `FETCH_HEAD`를 바꿔도 검토하지 않은 커밋이 들어오지 않는다.
 
 ```sh
 git status --porcelain
