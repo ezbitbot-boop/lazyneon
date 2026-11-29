@@ -68,12 +68,13 @@ When two or more agents, subagents or sessions change the same repository at onc
 
 ```bash
 git fetch origin
-git worktree add -b <task-branch> ../<repo>-<task> origin/main   # one per task
+git worktree add -b <task-branch> ../<repo>-<task> <base>       # one per task; <base> = the task's agreed base commit
 git worktree list                                                # see who owns what
 git worktree remove ../<repo>-<task>                             # after the branch is merged or abandoned
 ```
 
 - Name the worktree path and branch after the task, and pass that path as the worker's `Workspace` and `write_scope`.
+- Pick `<base>` deliberately: `origin/main` for independent changes, the current feature branch or commit when the tasks build on work that exists only there. A new worktree does not carry uncommitted changes: commit what the workers need first, or keep that task in the original checkout.
 - Never run two tasks in the same worktree, and never check out one branch in two worktrees (Git refuses it).
 - Integrate through PRs or one owner who merges the task branches; workers do not merge each other's branches.
 - Suites that share a global resource (ports, caches, databases, `/tmp` paths) can still collide across worktrees: serialize them or give each worktree its own resource.

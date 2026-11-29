@@ -50,11 +50,10 @@ function fastForward(dir, after, deadline) {
 function clean(dir, deadline) {
  if (git(dir, ['status', '--porcelain', '--untracked-files=all'],deadline)) throw Error('Local changes present; commit or remove them before updating');
 }
+// POSIX single quoting also protects spaces, apostrophes and shell expansions.
+const shellQuote = path => process.platform === 'win32' ? `"${path.replaceAll('"', '')}"` : `'${path.replaceAll("'", "'\\''")}'`;
 export function updateCommand(dir = root, target) {
- const cli = join(dir, 'bin', 'lazyneon');
- const suffix = target ? ` update --to ${target}` : ' update';
- // POSIX single quoting also protects spaces, apostrophes and shell expansions.
- return process.platform === 'win32' ? `node "${cli.replaceAll('"', '')}"${suffix}` : `node '${cli.replaceAll("'", "'\\''")}'${suffix}`;
+ return `node ${shellQuote(join(dir, 'bin', 'lazyneon'))} update${target ? ` --to ${target}` : ''}`;
 }
 // Two steps so that installed code only moves to a commit a person reviewed:
 // without a target this previews origin/main and changes nothing; `--to <full sha>`
@@ -69,7 +68,8 @@ export function updatePlugin(dir = root, env = process.env, out = process.stdout
   const log = git(dir, ['log', '--format=%h %s', `${before}..${published}`]);
   if (!log) { out.write(`LazyNeon is up to date (${before.slice(0,7)})\n`); return; }
   out.write(`LazyNeon changelog ${before.slice(0,7)} → ${published.slice(0,7)}\n${log}\n`);
-  out.write(`Nothing changed. Review the diff:\n  git -C "${dir}" log -p --stat ${before}..${published}\nThen apply exactly this commit:\n  ${updateCommand(dir, published)}\n`);
+  // An endpoint diff also shows changes that exist only in merge commits, which `log -p` omits.
+  out.write(`Nothing changed. Review everything that would change:\n  git -C ${shellQuote(dir)} diff ${before} ${published}\nThen apply exactly this commit:\n  ${updateCommand(dir, published)}\n`);
   return;
  }
  if (!isAncestor(dir, target, published)) throw Error(`${target.slice(0,7)} is not on origin/main (${published.slice(0,7)}); run \`lazyneon update\` again and review the new target`);

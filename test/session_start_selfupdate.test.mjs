@@ -271,6 +271,7 @@ test('update CLI previews without changes, then applies only the reviewed origin
   const preview=run(); assert.equal(preview.status,0,preview.stderr);
   assert.match(preview.stdout,/changelog-entry/);
   assert.ok(preview.stdout.includes(`update --to ${reviewed}`),'preview prints the pinned apply command');
+  assert.ok(preview.stdout.includes(` diff ${before} ${reviewed}`),'preview prints an endpoint diff, which also shows merge-only changes');
   assert.equal(head(clone),before,'preview changes nothing');
 
   for(const bad of [['--to',reviewed.slice(0,7)],['--to'],['--yes']]) {const r=run(...bad);assert.notEqual(r.status,0,bad.join(' '));assert.equal(head(clone),before);}
@@ -281,7 +282,8 @@ test('update CLI previews without changes, then applies only the reviewed origin
   assert.equal(head(clone),reviewed);
 
   // A commit that is not on origin/main is refused.
-  const tree=exec('git rev-parse HEAD^{tree}',clone).toString().trim();
+  // write-tree avoids `HEAD^{tree}`: cmd.exe (execSync on Windows) eats the caret.
+  const tree=exec('git write-tree',clone).toString().trim();
   const stray=exec(`git commit-tree ${tree} -p HEAD -m stray`,clone).toString().trim();
   const strayRun=run('--to',stray); assert.notEqual(strayRun.status,0); assert.match(strayRun.stderr,/not on origin\/main/);
   assert.equal(head(clone),reviewed);

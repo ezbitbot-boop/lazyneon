@@ -23,7 +23,8 @@ test('update refuses to overwrite an ignored local file and leaves it intact', (
     git(work,'add','-f','config/issuer.json');git(work,'commit','-qm','up');git(work,'push','-q','origin','main');
     const before=git(plugin,'rev-parse','HEAD');
     let out='';
-    assert.throws(()=>updatePlugin(plugin,{LAZYNEON_OFFLINE:'0'},{write:s=>{out+=s;}}),/ignored local files/);
+    const reviewed=git(work,'rev-parse','HEAD').trim();
+    assert.throws(()=>updatePlugin(plugin,{LAZYNEON_OFFLINE:'0'},{write:s=>{out+=s;}},reviewed),/ignored local files/);
     assert.equal(fs.readFileSync(path.join(plugin,'config/issuer.json'),'utf8'),'{"local":"owner"}');
     assert.equal(git(plugin,'rev-parse','HEAD'),before);
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
