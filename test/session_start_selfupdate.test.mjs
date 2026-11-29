@@ -271,7 +271,7 @@ test('update CLI previews without changes, then applies only the reviewed origin
   const preview=run(); assert.equal(preview.status,0,preview.stderr);
   assert.match(preview.stdout,/changelog-entry/);
   assert.ok(preview.stdout.includes(`update --to ${reviewed}`),'preview prints the pinned apply command');
-  assert.ok(preview.stdout.includes(` diff ${before} ${reviewed}`),'preview prints an endpoint diff, which also shows merge-only changes');
+  assert.ok(preview.stdout.includes(` diff --no-ext-diff --no-textconv ${before} ${reviewed}`),'preview prints an endpoint diff, which also shows merge-only changes');
   assert.equal(head(clone),before,'preview changes nothing');
 
   for(const bad of [['--to',reviewed.slice(0,7)],['--to'],['--yes']]) {const r=run(...bad);assert.notEqual(r.status,0,bad.join(' '));assert.equal(head(clone),before);}

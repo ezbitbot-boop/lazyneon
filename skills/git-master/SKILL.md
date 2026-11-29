@@ -76,9 +76,9 @@ git worktree remove ../<repo>-<task>                             # after the bra
 - Name the worktree path and branch after the task, and pass that path as the worker's `Workspace` and `write_scope`.
 - Pick `<base>` deliberately: `origin/main` for independent changes, the current feature branch or commit when the tasks build on work that exists only there. A new worktree does not carry uncommitted changes: commit what the workers need first, or keep that task in the original checkout.
 - Never run two tasks in the same worktree, and never check out one branch in two worktrees (Git refuses it).
-- Integrate through PRs or one owner who merges the task branches; workers do not merge each other's branches.
+- Integrate through PRs or one owner who merges the task branches; workers do not merge each other's branches. A worker's edits reach integration only as commits on its task branch: the worker (or the lead, from the worktree's `git status` and `git diff`) commits them before the lead merges or cherry-picks. Run the combined tests after integration, on the branch that holds every task's commits, never on a checkout still missing some of them.
 - Suites that share a global resource (ports, caches, databases, `/tmp` paths) can still collide across worktrees: serialize them or give each worktree its own resource.
-- Remove only worktrees you created, and only after their branch is merged or explicitly abandoned. `git worktree remove` refuses a dirty tree; do not add `--force` to get past that.
+- Remove only worktrees you created, and only after their branch is merged or explicitly abandoned. `git worktree remove` refuses a dirty tree; do not add `--force` to get past that. It does delete ignored files: run `git -C <worktree> status --ignored --short` first and move out anything that must survive (`.lazyneon/` evidence, `config/local.json`, build artifacts someone still needs).
 
 ## Commit Mode
 

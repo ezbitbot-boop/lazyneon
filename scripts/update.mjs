@@ -68,8 +68,9 @@ export function updatePlugin(dir = root, env = process.env, out = process.stdout
   const log = git(dir, ['log', '--format=%h %s', `${before}..${published}`]);
   if (!log) { out.write(`LazyNeon is up to date (${before.slice(0,7)})\n`); return; }
   out.write(`LazyNeon changelog ${before.slice(0,7)} → ${published.slice(0,7)}\n${log}\n`);
-  // An endpoint diff also shows changes that exist only in merge commits, which `log -p` omits.
-  out.write(`Nothing changed. Review everything that would change:\n  git -C ${shellQuote(dir)} diff ${before} ${published}\nThen apply exactly this commit:\n  ${updateCommand(dir, published)}\n`);
+  // An endpoint diff also shows changes that exist only in merge commits, which `log -p` omits;
+  // external diff helpers and textconv filters could hide the patch.
+  out.write(`Nothing changed. Review everything that would change:\n  git -C ${shellQuote(dir)} diff --no-ext-diff --no-textconv ${before} ${published}\nThen apply exactly this commit:\n  ${updateCommand(dir, published)}\n`);
   return;
  }
  if (!isAncestor(dir, target, published)) throw Error(`${target.slice(0,7)} is not on origin/main (${published.slice(0,7)}); run \`lazyneon update\` again and review the new target`);
