@@ -11,6 +11,7 @@ import {acquireUpdateLock} from './update-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DAY = 24 * 60 * 60 * 1000;
+const FULL_SHA = /^[0-9a-f]{40}$/;
 function git(dir, args, deadline = Infinity) {
  const remaining=deadline-Date.now();
  if(remaining<=0) throw Error('Session update budget exhausted');
@@ -20,6 +21,11 @@ function git(dir, args, deadline = Infinity) {
  });
  if (r.error || r.signal || r.status !== 0) throw Error(r.error?.message || r.stderr?.trim() || 'git failed');
  return r.stdout.trim();
+}
+function isAncestor(dir, older, newer) {
+ const r = spawnSync('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], {encoding: 'utf8', timeout: 5000, env: {...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0'}});
+ if (r.error || r.signal || (r.status !== 0 && r.status !== 1)) throw Error(r.error?.message || r.stderr?.trim() || 'git merge-base failed');
+ return r.status === 0;
 }
 function checkout(dir, deadline) {
  const top=git(dir,['rev-parse','--show-toplevel'],deadline);
@@ -44,27 +50,39 @@ function fastForward(dir, after, deadline) {
 function clean(dir, deadline) {
  if (git(dir, ['status', '--porcelain', '--untracked-files=all'],deadline)) throw Error('Local changes present; commit or remove them before updating');
 }
-export function updateCommand(dir = root) {
+export function updateCommand(dir = root, target) {
  const cli = join(dir, 'bin', 'lazyneon');
+ const suffix = target ? ` update --to ${target}` : ' update';
  // POSIX single quoting also protects spaces, apostrophes and shell expansions.
- return process.platform === 'win32' ? `node "${cli.replaceAll('"', '')}" update` : `node '${cli.replaceAll("'", "'\\''")}' update`;
+ return process.platform === 'win32' ? `node "${cli.replaceAll('"', '')}"${suffix}` : `node '${cli.replaceAll("'", "'\\''")}'${suffix}`;
 }
-export function updatePlugin(dir = root, env = process.env, out = process.stdout) {
+// Two steps so that installed code only moves to a commit a person reviewed:
+// without a target this previews origin/main and changes nothing; `--to <full sha>`
+// fast-forwards to exactly that commit, which must still be published on origin/main.
+export function updatePlugin(dir = root, env = process.env, out = process.stdout, target) {
  if (settings(env, dir).offline) throw Error('offline mode (LAZYNEON_OFFLINE=1 or "offline": true in config/local.json): update disabled');
+ if (target !== undefined && !FULL_SHA.test(target)) throw Error('--to needs the full 40-character commit SHA printed by `lazyneon update`');
  const before = checkout(dir);
  clean(dir);
- const after = fetchHead(dir);
- const log = git(dir, ['log', '--format=%h %s', `${before}..${after}`]);
- out.write(`LazyNeon changelog ${before.slice(0,7)} → ${after.slice(0,7)}\n${log || '(no new commits)'}\n`);
+ const published = fetchHead(dir);
+ if (target === undefined) {
+  const log = git(dir, ['log', '--format=%h %s', `${before}..${published}`]);
+  if (!log) { out.write(`LazyNeon is up to date (${before.slice(0,7)})\n`); return; }
+  out.write(`LazyNeon changelog ${before.slice(0,7)} → ${published.slice(0,7)}\n${log}\n`);
+  out.write(`Nothing changed. Review the diff:\n  git -C "${dir}" log -p --stat ${before}..${published}\nThen apply exactly this commit:\n  ${updateCommand(dir, published)}\n`);
+  return;
+ }
+ if (!isAncestor(dir, target, published)) throw Error(`${target.slice(0,7)} is not on origin/main (${published.slice(0,7)}); run \`lazyneon update\` again and review the new target`);
+ if (!isAncestor(dir, before, target)) throw Error(`${target.slice(0,7)} does not fast-forward from ${before.slice(0,7)}; local commits differ`);
  // Recheck after the network operation; never stash, reset, rebase or force.
  clean(dir);
  if (git(dir, ['rev-parse', 'HEAD']) !== before) throw Error('HEAD changed during update; retry');
- fastForward(dir, after);
- out.write(`LazyNeon updated ${before.slice(0,7)}..${after.slice(0,7)}\n`);
+ fastForward(dir, target);
+ out.write(`LazyNeon updated ${before.slice(0,7)}..${target.slice(0,7)}\n`);
 }
 
-// The return value is injected into SessionStart, not merely printed to stderr.
-export function autoUpdate(dir = root, env = process.env, errOut = process.stderr) {
+// Notify only: the return value is injected into SessionStart; installed code never changes here.
+export function autoUpdate(dir = root, env = process.env) {
  const switches = settings(env, dir);
  if (switches.offline || !switches.updateCheck) return;
  let release;
@@ -84,23 +102,13 @@ export function autoUpdate(dir = root, env = process.env, errOut = process.stder
   const after = fetchHead(dir,deadline);
   const count = git(dir, ['rev-list', '--count', `${before}..${after}`],deadline);
   if (count === '0') return;
-  const command = updateCommand(dir);
-  if (env.LAZYNEON_AUTO_UPDATE === '1') {
-   try {
-    clean(dir,deadline);
-    if (git(dir, ['rev-parse', 'HEAD'],deadline) !== before) throw Error('local commits differ');
-    fastForward(dir, after, deadline);
-    errOut.write(`LazyNeon updated ${before.slice(0,7)}..${after.slice(0,7)} (${count} commits)\n`);
-    return;
-   } catch (error) {
-    const reason = /local changes/i.test(error.message) ? 'local changes present' : /ignored local files/i.test(error.message) ? 'ignored local files would be overwritten' : 'local commits differ';
-    errOut.write(`LazyNeon: ${count} updates on origin/main; ${reason}, not auto-updated. Run: ${command}\n`);
-   }
-  }
-  return `LazyNeon update available: ${before.slice(0,7)} → ${after.slice(0,7)} (${count} commits). Run: ${command}`;
+  return `LazyNeon update available: ${before.slice(0,7)} → ${after.slice(0,7)} (${count} commits). Run: ${updateCommand(dir)}`;
  } catch { /* A failed check must not prevent a session from starting. */ }
  finally { release?.(); }
 }
 if (isMainModule(import.meta.url)) {
- try { updatePlugin(); } catch (error) { console.error(error.message); process.exitCode = 1; }
+ const args = process.argv.slice(2);
+ const usage = 'Usage: lazyneon update            (preview, changes nothing)\n       lazyneon update --to <sha>   (apply the reviewed commit)';
+ if (!(args.length === 0 || (args.length === 2 && args[0] === '--to'))) { console.error(usage); process.exit(2); }
+ try { updatePlugin(root, process.env, process.stdout, args[1]); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

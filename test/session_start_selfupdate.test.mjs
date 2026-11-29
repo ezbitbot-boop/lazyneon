@@ -1,10 +1,10 @@
 /**
  * test/session_start_selfupdate.test.mjs
  *
- * Tests for autoUpdate() in scripts/session_start.mjs.
+ * Tests for autoUpdate() in scripts/session_start.mjs and the two-step `lazyneon update` CLI.
  * Uses throwaway local bare-origin + clone repos — no network required.
- * Cases: clean+behind (fast-forward), dirty+behind (notice), up-to-date (silent),
- *        opt-out env, throttle (24 h), non-main branch, fetch failure.
+ * Cases: behind (notice, never moves HEAD), dirty/diverged (notice only), up-to-date (silent),
+ *        opt-out env, throttle (24 h), non-main branch, fetch failure, preview then pinned apply.
  */
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
@@ -22,21 +22,6 @@ const { updateCommand } = await import(pathToFileURL(path.join(ROOT, "scripts", 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Fake writable stream that collects written strings. */
-function makeCapture() {
-	const lines = [];
-	return {
-		write(chunk) {
-			lines.push(typeof chunk === "string" ? chunk : chunk.toString());
-			return true;
-		},
-		get text() {
-			return lines.join("");
-		},
-		lines,
-	};
-}
 
 const GIT_ENV = {
 	GIT_AUTHOR_NAME: "Test",
@@ -99,61 +84,40 @@ function pushNewCommit(work, message = "upstream") {
 // Test cases
 // ---------------------------------------------------------------------------
 
-test("clean+behind: fast-forwards and prints one update line", () => {
+const head = (dir) => exec(`git -C "${dir}" rev-parse HEAD`, dir).toString().trim();
+
+test("behind: returns one notice and never moves HEAD, even with legacy LAZYNEON_AUTO_UPDATE=1", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-clean-"));
 	try {
 		const { work, clone } = setupRepo(tmp);
 		pushNewCommit(work, "upstream-commit-1");
+		const before = head(clone);
 
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap);
+		const notice = autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" });
 
-		// Clone HEAD should now equal origin/main.
-		const cloneHead = exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim();
-		const originHead = exec(`git -C "${clone}" rev-parse origin/main`, clone).toString().trim();
-		assert.equal(cloneHead, originHead, "clone was fast-forwarded to origin/main");
-
-		assert.equal(cap.lines.length, 1, "exactly one line written");
-		assert.match(
-			cap.lines[0],
-			/^LazyNeon updated [0-9a-f]{7}\.\.[0-9a-f]{7} \(1 commits?\)\n$/,
-			"update line matches expected format",
-		);
+		assert.match(notice, /^LazyNeon update available: [0-9a-f]{7} → [0-9a-f]{7} \(1 commits\)\. Run: /);
+		assert.equal(head(clone), before, "installed code was not changed");
+		assert.equal(exec(`git -C "${clone}" status --porcelain`, clone).toString(), "");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 });
 
-test("dirty+behind: leaves files untouched and prints notice", () => {
+test("dirty+behind: leaves files untouched and returns the notice", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-dirty-"));
 	try {
 		const { work, clone } = setupRepo(tmp);
 		pushNewCommit(work, "upstream-commit-2");
-
-		// Dirty the clone working tree (tracked file, unstaged change).
 		fs.appendFileSync(path.join(clone, "README.md"), "local change\n", "utf8");
-
-		const headBefore = exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim();
+		const before = head(clone);
 		const readmeBefore = fs.readFileSync(path.join(clone, "README.md"), "utf8");
 
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap);
+		const notice = autoUpdate(clone, {});
 
-		// HEAD must be unchanged.
-		const headAfter = exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim();
-		assert.equal(headAfter, headBefore, "HEAD was not moved");
-
-		// Local file must be unchanged.
-		assert.equal(
-			fs.readFileSync(path.join(clone, "README.md"), "utf8"),
-			readmeBefore,
-			"README.md was not modified",
-		);
-
-		assert.equal(cap.lines.length, 1, "exactly one line written");
-		assert.match(cap.lines[0], /local changes present, not auto-updated/, "notice includes 'local changes present'");
+		assert.equal(head(clone), before, "HEAD was not moved");
+		assert.equal(fs.readFileSync(path.join(clone, "README.md"), "utf8"), readmeBefore, "README.md was not modified");
 		// Separator-agnostic: Windows prints C:\...\bin\lazyneon.
-		assert.match(cap.lines[0], /bin[\\/]lazyneon.* update/, "notice includes safe update command");
+		assert.match(notice, /bin[\\/]lazyneon.* update$/, "notice includes the preview command");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -163,34 +127,19 @@ test("up to date: completely silent", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-utd-"));
 	try {
 		const { clone } = setupRepo(tmp);
-
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap);
-
-		assert.equal(cap.lines.length, 0, "no output when up to date");
+		assert.equal(autoUpdate(clone, {}), undefined, "no notice when up to date");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 });
 
-test("LAZYNEON_NO_AUTO_UPDATE=1: skips entirely with no git calls", () => {
+test("LAZYNEON_NO_AUTO_UPDATE=1: skips entirely with no fetch", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-optout-"));
 	try {
-		const { origin, work, clone } = setupRepo(tmp);
+		const { work, clone } = setupRepo(tmp);
 		pushNewCommit(work, "upstream-commit-optout");
-
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_NO_AUTO_UPDATE: "1" }, cap);
-
-		// No output.
-		assert.equal(cap.lines.length, 0, "no output when opted out");
-
-		// Clone still at old commit — merge was NOT performed.
-		// Compare against bare origin's actual HEAD (not clone's cached origin/main ref,
-		// which is also at the old commit because we never fetched).
-		const cloneHead = exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim();
-		const bareOriginHead = exec(`git -C "${origin}" rev-parse HEAD`, tmp).toString().trim();
-		assert.notEqual(cloneHead, bareOriginHead, "clone was NOT fast-forwarded to upstream");
+		assert.equal(autoUpdate(clone, { LAZYNEON_NO_AUTO_UPDATE: "1" }), undefined, "no notice when opted out");
+		assert.equal(fs.existsSync(path.join(clone, ".git", "lazyneon-last-update-check")), false, "no check was recorded");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -199,27 +148,14 @@ test("LAZYNEON_NO_AUTO_UPDATE=1: skips entirely with no git calls", () => {
 test("throttle: second call within 24 h does not fetch", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-throttle-"));
 	try {
-		const { origin, work, clone } = setupRepo(tmp);
+		const { work, clone } = setupRepo(tmp);
 		pushNewCommit(work, "upstream-commit-throttle");
+		assert.match(autoUpdate(clone, {}), /\(1 commits\)/, "first call notices");
 
-		// First call: should update.
-		const cap1 = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap1);
-		assert.equal(cap1.lines.length, 1, "first call updates");
-
-		// Push another commit upstream — clone won't get it if throttled.
 		pushNewCommit(work, "upstream-commit-throttle-2");
-
-		// Second call within 24 h (state file just written): must skip.
-		const cap2 = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap2);
-		assert.equal(cap2.lines.length, 0, "second call within 24 h is silent");
-
-		// Clone should NOT have the second commit.
-		// Compare against bare origin's actual HEAD (which now has commit2).
-		const cloneHead = exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim();
-		const bareOriginHead = exec(`git -C "${origin}" rev-parse HEAD`, tmp).toString().trim();
-		assert.notEqual(cloneHead, bareOriginHead, "clone was not updated on the second (throttled) call");
+		const fetchedBefore = exec(`git -C "${clone}" rev-parse FETCH_HEAD`, clone).toString().trim();
+		assert.equal(autoUpdate(clone, {}), undefined, "second call within 24 h is silent");
+		assert.equal(exec(`git -C "${clone}" rev-parse FETCH_HEAD`, clone).toString().trim(), fetchedBefore, "no new fetch");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -228,22 +164,10 @@ test("throttle: second call within 24 h does not fetch", () => {
 test("non-main branch: skips entirely", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-branch-"));
 	try {
-		const { origin, work, clone } = setupRepo(tmp);
+		const { work, clone } = setupRepo(tmp);
 		pushNewCommit(work, "upstream-commit-branch");
-
-		// Switch clone to a different branch before autoUpdate runs.
 		exec(`git -C "${clone}" checkout -b feat/something`, clone);
-
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap);
-
-		assert.equal(cap.lines.length, 0, "no output when not on main");
-
-		// Clone's main was not updated — verify against bare origin's actual HEAD.
-		exec(`git -C "${clone}" checkout main`, clone);
-		const cloneHead = exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim();
-		const bareOriginHead = exec(`git -C "${origin}" rev-parse HEAD`, tmp).toString().trim();
-		assert.notEqual(cloneHead, bareOriginHead, "clone main was not updated when on a different branch");
+		assert.equal(autoUpdate(clone, {}), undefined, "no notice when not on main");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -253,14 +177,11 @@ test("fetch failure: silent, no exception, exit-safe", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-fetchfail-"));
 	try {
 		const { clone } = setupRepo(tmp);
-
 		// Point origin at a non-existent path to simulate network/fetch failure.
 		exec(`git -C "${clone}" remote set-url origin "/nonexistent-path-${Date.now()}"`, clone);
-
-		const cap = makeCapture();
-		// Must not throw and must remain silent.
-		assert.doesNotThrow(() => autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap));
-		assert.equal(cap.lines.length, 0, "no output on fetch failure");
+		let notice;
+		assert.doesNotThrow(() => { notice = autoUpdate(clone, {}); });
+		assert.equal(notice, undefined, "no notice on fetch failure");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -272,20 +193,17 @@ function expireThrottle(clone) {
 	fs.writeFileSync(stamp, String(Date.now() - 25 * 60 * 60 * 1000), "utf8");
 }
 
-test("throttle stamp never dirties the tree: a later check still fast-forwards", () => {
+test("throttle stamp never dirties the tree: a later check notices again", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-stamp-"));
 	try {
 		const { work, clone } = setupRepo(tmp);
 		pushNewCommit(work, "first");
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, makeCapture());
+		autoUpdate(clone, {});
 		assert.equal(exec(`git -C "${clone}" status --porcelain`, clone).toString(), "", "tree clean after a check");
 
 		pushNewCommit(work, "second");
 		expireThrottle(clone);
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap);
-		assert.equal(cap.lines.length, 1);
-		assert.match(cap.lines[0], /^LazyNeon updated /);
+		assert.match(autoUpdate(clone, {}), /\(2 commits\)/);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -297,27 +215,22 @@ test("only local commits ahead, nothing new upstream: silent", () => {
 		const { clone } = setupRepo(tmp);
 		fs.writeFileSync(path.join(clone, "local.txt"), "mine\n", "utf8");
 		exec(`git -C "${clone}" add . && git -C "${clone}" commit -m local`, clone);
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap);
-		assert.equal(cap.lines.length, 0);
+		assert.equal(autoUpdate(clone, {}), undefined);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 });
 
-test("diverged (local commit + upstream commit): no merge, notice names local commits", () => {
+test("diverged (local commit + upstream commit): notice only, HEAD unchanged", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "la-upd-diverged-"));
 	try {
 		const { work, clone } = setupRepo(tmp);
 		fs.writeFileSync(path.join(clone, "local.txt"), "mine\n", "utf8");
 		exec(`git -C "${clone}" add . && git -C "${clone}" commit -m local`, clone);
-		const before = exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim();
+		const before = head(clone);
 		pushNewCommit(work, "upstream");
-		const cap = makeCapture();
-		autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }, cap);
-		assert.equal(exec(`git -C "${clone}" rev-parse HEAD`, clone).toString().trim(), before, "HEAD unchanged");
-		assert.equal(cap.lines.length, 1);
-		assert.match(cap.lines[0], /local commits differ, not auto-updated/);
+		assert.match(autoUpdate(clone, { LAZYNEON_AUTO_UPDATE: "1" }), /\(1 commits\)/);
+		assert.equal(head(clone), before, "HEAD unchanged");
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -329,19 +242,18 @@ test('notify default: bare upstream produces one line without moving HEAD or tre
   const {work,clone}=setupRepo(tmp); pushNewCommit(work,'notification');
   const before=exec('git rev-parse HEAD',clone).toString().trim();
   const newer=exec('git rev-parse HEAD',work).toString().trim();
-  const cap=makeCapture(); const line=autoUpdate(clone,{},cap);
+  const line=autoUpdate(clone,{});
   // The command is quoted for the platform shell: POSIX single quotes, cmd.exe double quotes on Windows.
   assert.equal(line,`LazyNeon update available: ${before.slice(0,7)} → ${newer.slice(0,7)} (1 commits). Run: ${updateCommand(clone)}`);
   assert.match(line,process.platform==='win32'?/Run: node "[^"]+lazyneon" update$/:/Run: node '[^']+lazyneon' update$/);
   assert.equal(exec('git rev-parse HEAD',clone).toString().trim(),before);
   assert.equal(exec('git status --porcelain',clone).toString(),'');
-  assert.equal(cap.text,'');
   fs.writeFileSync(path.join(clone,'.git/lazyneon-last-update-check'),String(Date.now()-23*3600000));
-  assert.equal(autoUpdate(clone,{},cap),undefined,'24 hour throttle');
+  assert.equal(autoUpdate(clone,{}),undefined,'24 hour throttle');
  } finally {fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
-test('update CLI refuses dirty tree, shows changelog, and fast-forwards only', async () => {
+test('update CLI previews without changes, then applies only the reviewed origin/main commit', async () => {
  const {spawnSync}=await import('node:child_process');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'la-cli-'));
  try {
@@ -350,21 +262,42 @@ test('update CLI refuses dirty tree, shows changelog, and fast-forwards only', a
   for(const dir of ['bin','scripts'])fs.cpSync(path.join(ROOT,dir),path.join(clone,dir),{recursive:true});
   fs.copyFileSync(path.join(ROOT,'package.json'),path.join(clone,'package.json'));
   fs.appendFileSync(path.join(clone,'.git/info/exclude'),'\nbin/\nscripts/\npackage.json\n');
-  const run=()=>spawnSync(process.execPath,[path.join(clone,'bin/lazyneon'),'update'],{encoding:'utf8',env:{...process.env,LAZYNEON_OFFLINE:'0'}});
+  const run=(...args)=>spawnSync(process.execPath,[path.join(clone,'bin/lazyneon'),'update',...args],{encoding:'utf8',env:{...process.env,LAZYNEON_OFFLINE:'0'}});
+  const before=head(clone); const reviewed=head(work);
   fs.appendFileSync(path.join(clone,'README.md'),'dirty\n');
   const dirty=run(); assert.notEqual(dirty.status,0); assert.match(dirty.stderr,/local changes/i);
   fs.writeFileSync(path.join(clone,'README.md'),'init\n');
-  const clean=run(); assert.equal(clean.status,0,clean.stderr); assert.match(clean.stdout,/changelog-entry/);
-  assert.equal(exec('git rev-parse HEAD',clone).toString(),exec('git rev-parse HEAD',work).toString());
+
+  const preview=run(); assert.equal(preview.status,0,preview.stderr);
+  assert.match(preview.stdout,/changelog-entry/);
+  assert.ok(preview.stdout.includes(`update --to ${reviewed}`),'preview prints the pinned apply command');
+  assert.equal(head(clone),before,'preview changes nothing');
+
+  for(const bad of [['--to',reviewed.slice(0,7)],['--to'],['--yes']]) {const r=run(...bad);assert.notEqual(r.status,0,bad.join(' '));assert.equal(head(clone),before);}
+
+  // origin/main moves after the review: --to still applies exactly the reviewed commit.
+  pushNewCommit(work,'after-review');
+  const applied=run('--to',reviewed); assert.equal(applied.status,0,applied.stderr);
+  assert.equal(head(clone),reviewed);
+
+  // A commit that is not on origin/main is refused.
+  const tree=exec('git rev-parse HEAD^{tree}',clone).toString().trim();
+  const stray=exec(`git commit-tree ${tree} -p HEAD -m stray`,clone).toString().trim();
+  const strayRun=run('--to',stray); assert.notEqual(strayRun.status,0); assert.match(strayRun.stderr,/not on origin\/main/);
+  assert.equal(head(clone),reviewed);
+
+  // Diverged local history is refused.
   fs.writeFileSync(path.join(clone,'local.txt'),'local');exec('git add local.txt',clone);exec('git commit -m local',clone);
-  pushNewCommit(work,'diverged');const head=exec('git rev-parse HEAD',clone).toString();
-  assert.notEqual(run().status,0);assert.equal(exec('git rev-parse HEAD',clone).toString(),head);
+  const local=head(clone);
+  const diverged=run('--to',head(work)); assert.notEqual(diverged.status,0); assert.match(diverged.stderr,/local commits differ/);
+  assert.equal(head(clone),local);
  } finally {fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
-test('update policy documentation describes notify-only and explicit command',()=>{
+test('update policy documentation describes notify-only and the two-step pinned update',()=>{
  const readme=fs.readFileSync(path.join(ROOT,'README.md'),'utf8');
  assert.match(readme,/## Updates/);assert.match(readme,/LAZYNEON_NO_UPDATE_CHECK/);assert.match(readme,/node bin\/lazyneon update/);
+ assert.match(readme,/node bin\/lazyneon update --to <SHA>/);
 });
 
 test('offline and no-update-check skip every git call; default only fetches refs', async () => {

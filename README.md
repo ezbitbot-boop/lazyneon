@@ -165,7 +165,7 @@ Stop 단계의 자기 점검은 기본으로 켜져 있다. 최종 답변에 근
 
 ## 구성
 
-상태는 `.lazyneon/`, 설정은 `config/local.json`, 환경변수는 `LAZYNEON_*`, 피드백 기본 경로는 `~/.lazyneon/feedback`이다. SessionStart는 업데이트를 안내만 하며 설치 코드를 변경하지 않는다. 갱신은 `node bin/lazyneon update`로 명시적으로 실행한다. `LAZYNEON_OFFLINE=1` 또는 `LAZYNEON_NO_AUTO_UPDATE=1`이 켜기 설정보다 우선한다. `LAZYNEON_OFFLINE=1`은 doctor의 live RPC 조회를 막는다. doctor는 `--live`를 줄 때만 실행 중인 Antigravity language server에 접속해 플러그인 로딩 상태를 읽는다(기본은 접속하지 않음).
+상태는 `.lazyneon/`, 설정은 `config/local.json`, 환경변수는 `LAZYNEON_*`, 피드백 기본 경로는 `~/.lazyneon/feedback`이다. SessionStart는 업데이트를 안내만 하며 설치 코드를 변경하지 않는다. 갱신은 `node bin/lazyneon update`(미리보기)와 `--to <SHA>`(검토한 커밋 적용)로 명시적으로 실행한다. `LAZYNEON_OFFLINE=1` 또는 `LAZYNEON_NO_AUTO_UPDATE=1`이 업데이트 확인 설정보다 우선한다. `LAZYNEON_OFFLINE=1`은 doctor의 live RPC 조회를 막는다. doctor는 `--live`를 줄 때만 실행 중인 Antigravity language server에 접속해 플러그인 로딩 상태를 읽는다(기본은 접속하지 않음).
 
 선택적 동반 플러그인 `lazyneon-workspace`는 도메인 스킬을 별도로 제공한다. SessionStart와 doctor는 형제 폴더의 plugin.json 이름·버전으로 선택적 companion(>=0.1.0)을 읽기 전용 검사한다. 설치되어 있으면 호환성을 알리며, 없으면 doctor에만 forensic/legal skills not installed를 표시한다. 실패해도 세션을 차단하지 않는다. 코어만 `.lazyneon/`과 write_chunk, destructive, markdown_structure, json_schema, stop_claim, lookup, post_tool_feedback 가드를 소유한다. 코어 SessionStart가 `pins.md`, `ulw-scope.md`를 읽어 런타임 문맥에 주입한다. 동반 플러그인의 별도 파일 읽기 API를 약속하지 않는다. Core declares optional companion >=0.1.0; the supported pairing requires core >=0.3.0. Their version numbers need not match. See [hook order](docs/hook-coexistence.md) and [measurement protocol](docs/measurement.md).
 
@@ -179,15 +179,21 @@ Stop 단계의 자기 점검은 기본으로 켜져 있다. 최종 답변에 근
 LazyNeon update available: <old7> → <new7> (N commits). Run: <one-line command>
 ```
 
-설치 저장소에서 다음 명령을 실행하면 두 버전 사이의 커밋 목록을 보여준 뒤 업데이트한다(Mac 터미널, Windows PowerShell 모두 같다). ZIP으로 받은 폴더에서는 동작하지 않는다.
+업데이트는 두 단계다(Mac 터미널, Windows PowerShell 모두 같다). ZIP으로 받은 폴더에서는 동작하지 않는다. 먼저 미리보기를 실행한다. origin/main을 fetch해 두 버전 사이의 커밋 목록, diff를 볼 명령, 대상 커밋의 전체 SHA가 든 적용 명령을 출력하고 아무것도 바꾸지 않는다.
 
 ```sh
 node bin/lazyneon update
 ```
 
-로컬 변경이나 미추적 파일이 있으면 거부한다. 갱신이 무시된(.gitignore) 로컬 파일을 덮어써야 하면 그 파일을 알리고 거부한다. fast-forward만 허용하므로 로컬 커밋과 원격 이력이 갈라졌을 때도 거부한다. stash, rebase, 강제 덮어쓰기는 하지 않는다. 알림에 나오는 명령에는 설치 경로가 포함되어 있다. `config/local.json`은 Git이 무시하는 파일이라 업데이트에 영향을 주지 않는다.
+diff를 검토한 뒤 출력된 명령으로 그 커밋만 적용한다.
 
-SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변수는 기존 `autoUpdate()` 직접 호출의 호환 옵션이며 세션 훅에서는 무시한다. `LAZYNEON_NO_UPDATE_CHECK=1`(또는 설정 파일 `"updateCheck": false`)은 세션의 확인과 자동 갱신을 모두 끈다. 기존 `LAZYNEON_NO_AUTO_UPDATE=1`도 유지된다. `LAZYNEON_OFFLINE=1`(또는 `"offline": true`)은 항상 우선하며 세션 확인과 수동 update도 막는다. 실패한 확인도 24시간 동안 재시도하지 않는다.
+```sh
+node bin/lazyneon update --to <SHA>
+```
+
+`--to`는 40자 전체 SHA만 받는다. 그 커밋이 지금도 origin/main 이력에 있어야 하고 현재 HEAD에서 fast-forward되어야 한다. 검토 뒤에 origin/main이 더 움직여도 검토한 커밋까지만 올린다. 검토하지 않은 새 HEAD를 따라가지 않으려는 장치다. 서명이나 릴리스 태그 검증은 하지 않으므로 신뢰의 근거는 저장소 이력과 사람의 diff 검토다. 로컬 변경이나 미추적 파일이 있으면 거부한다. 갱신이 무시된(.gitignore) 로컬 파일을 덮어써야 하면 그 파일을 알리고 거부한다. 로컬 커밋과 원격 이력이 갈라졌을 때도 거부한다. stash, rebase, 강제 덮어쓰기는 하지 않는다. 알림에 나오는 명령에는 설치 경로가 포함되어 있다. `config/local.json`은 Git이 무시하는 파일이라 업데이트에 영향을 주지 않는다.
+
+SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변수는 이제 어떤 경로에서도 설치 코드를 바꾸지 않는다(예전 `autoUpdate()` 직접 호출의 자동 fast-forward는 검토 없이 HEAD를 따라가므로 제거했다). `LAZYNEON_NO_UPDATE_CHECK=1`(또는 설정 파일 `"updateCheck": false`)은 세션의 확인을 끈다. 기존 `LAZYNEON_NO_AUTO_UPDATE=1`도 같은 뜻으로 유지된다. `LAZYNEON_OFFLINE=1`(또는 `"offline": true`)은 항상 우선하며 세션 확인과 수동 update도 막는다. 실패한 확인도 24시간 동안 재시도하지 않는다.
 
 출처를 기록하는 보고서에는 `plugin: {version, commit, dirty}`가 들어간다. `scripts/provenance.mjs`의 `pluginProvenance()`로 같은 정보를 얻을 수 있다. commit은 플러그인 저장소의 전체 SHA이며 작업 대상 저장소의 SHA가 아니다. Git 정보가 없는 배포본에서는 commit과 dirty가 null이다.
 
@@ -267,10 +273,10 @@ Windows에서는 doctor의 live RPC 진단을 지원하지 않으며 정적 검�
 | `LAZYNEON_LOOKUP_WARN` | 기본 활성, 0이면 조회 실패 경고 해제 |
 | `LAZYNEON_LS_RPC_MOCK_JSON` | doctor 테스트용 모의 RPC JSON, 실시간 검증 아님 |
 | `LAZYNEON_TEST_SKILL_ROOT` | doctor 테스트용 스킬 루트 |
-| `LAZYNEON_OFFLINE` | 1이면 live RPC 및 자동 갱신 금지 |
-| `LAZYNEON_NO_UPDATE_CHECK` | 1이면 세션 업데이트 확인과 자동 갱신 금지 |
-| `LAZYNEON_AUTO_UPDATE` | 기존 `autoUpdate()` 직접 호출 전용; SessionStart에서는 무시 |
-| `LAZYNEON_NO_AUTO_UPDATE` | 1이면 자동 갱신 금지, 켜기보다 우선 |
+| `LAZYNEON_OFFLINE` | 1이면 live RPC, 업데이트 확인, 수동 update 금지 |
+| `LAZYNEON_NO_UPDATE_CHECK` | 1이면 세션 업데이트 확인 금지 |
+| `LAZYNEON_AUTO_UPDATE` | 무시된다. 어떤 값이어도 설치 코드를 바꾸지 않는다 |
+| `LAZYNEON_NO_AUTO_UPDATE` | 1이면 세션 업데이트 확인 금지(`LAZYNEON_NO_UPDATE_CHECK`와 같음) |
 | `LAZYNEON_CONFIG` | 설정 파일 경로. 기본 `config/local.json`(플러그인 폴더) |
 
 셸 인터프리터의 `-c`/`-e`/`--eval`/`-Command` 인라인 프로그램은 쓰기 여부를 정적으로 증명할 수 없어 전체 명령을 쓰기 크기에 포함한다. 작은 읽기 원라이너는 통과한다.
