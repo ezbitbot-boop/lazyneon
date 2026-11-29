@@ -18,7 +18,10 @@
 | Final answer while a lane result is still unaccounted for | Account for every spawned subagent first; result-accountability is part of done |
 | Guessing the deliverable format | Derive it from the request and destination; ask the empty-info interview only for what is still missing, and record `answered_by` for every field |
 | Blocking the collection wave on the format question | Ask once and start collecting; skipped/unanswered fields run on the shown defaults |
-| A roster smaller than the runtime maximum | Fill every slot; split the broadest axis until the wave is full |
+| A roster smaller than the budget line | Fill every budgeted slot; split the broadest axis across slots or follow-up sub-waves |
+| Launching a whole MASS roster at once | In-flight lanes never exceed the budget line; run extra slots as sub-waves (wave-composition.md, Wave safety) |
+| Counting a "done" lane with an empty reply or no artifact as finished | Check for landed output first, then rerun once with half the batch; a second empty return is `unresolved` |
+| Relaunching a wave right after a 429 or quota error | Back off 30 s → 60 s → 120 s, halve the in-flight cap, journal it; three in a row or 0% quota → checkpoint and stop |
 | Wrong model routing on subagents | Use `Model: "inherit"` for all lanes including `browser` (`"flash"` retired); no emergency model fallback: at 0% primary quota, checkpoint and stop |
 | Silently re-routing a "quick"/"fast" roster to another tier | Routing words are literal; journal requested -> spawned -> fallback for every slot |
 | A member that starts its own research wave or loads this skill | Members research one axis and report; orchestration is yours alone |

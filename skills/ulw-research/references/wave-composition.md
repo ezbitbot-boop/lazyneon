@@ -62,6 +62,15 @@ Collection and aggregation lanes use Hydrogen `flash`; skeptic, attack/verificat
 - **The raise law — every lead returns via `send_message` in the reply tail.** Member briefs order relentless reporting: every new lead, finding, contradiction, and dead end goes into the `## EXPAND` tail of the member's `send_message` report back to the parent, never hoarded. Act on each lead the moment its result lands (Phase 3) by folding it into the next wave's prompts.
 - **Track shared state in the open.** Register the axes and major leads in `expansion-log.md` and `claim-graph.md` in `$SESSION_DIR` and keep them current so the run reconstructs after any context loss.
 
+## Wave safety — in-flight cap, empty returns, 429
+
+Large waves fail quietly: in LazyNeon runs, oversized batches ended "done" with no output (`docs/model-routing.md`, Batch-size rules). These rules bind every wave, MASS runs included.
+
+- **Cap in-flight subagents.** No more lanes run at once than the `brief.md` budget line (default 4). A MASS or saturation request may set that line as high as the runtime's parallel ceiling, but it raises the number of waves first: run extra slots as follow-up sub-waves as earlier results land, and shrink the cap after the first empty return or 429. Keep each lane's batch small (collection 2–4 tasks, adversarial review at most 2 cases).
+- **An empty return is retryable, after a check.** A lane that reports success but returns an empty reply, no findings, no `## EXPAND` tail, or a missing artifact it was asked to produce is not accounted for. First look for output that did land (the artifact path, `$SESSION_DIR`, the returned text); never relaunch before checking. If nothing exists, rerun that lane once with its batch halved. A second empty return is recorded as `unresolved: empty result` in `expansion-log.md` and never enters synthesis.
+- **429, RESOURCE_EXHAUSTED or quota errors: back off, do not hammer.** Do not relaunch the same wave immediately. Wait once before each retry (about 30 s, then 60 s, then 120 s, with one `sleep` and no polling loop), halve the in-flight cap for the rest of the run, and journal the step in `expansion-log.md`. After three consecutive 429s, or when the host reports 0% quota, checkpoint `brief.md` and `expansion-log.md` and stop. There is no model fallback.
+- **Verify before reporting.** Before marking a lane accounted for, and again before the final answer, check that each lane's journal file `wave-<N>-<kind>-<axis>.md` and every promised artifact exists and is non-empty (`list_dir` or `test -s <path>`). Also count returns against the roster. A missing file is `unresolved`, not done.
+
 ## Wave lifecycle — one wave sequence, or a staged lifecycle, decided by scale and precision
 
 One research wave series is the floor, not the ceiling. Decide from the brief at Phase 0, and re-decide when the topic grows:

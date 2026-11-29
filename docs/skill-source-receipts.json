@@ -186,6 +186,19 @@
       "kind": "inspiration"
     },
     {
+      "repo": "dbc-hbin/omp-superkit",
+      "url": "https://github.com/dbc-hbin/omp-superkit",
+      "pinned_sha": "0cc5b4e6a6ac012f1f689f70135df1ae606dc3db",
+      "keyword": "omp-superkit Opus 5.5 preset",
+      "mapped_targets": [
+        "rules/AGENTS.md"
+      ],
+      "status": "verified",
+      "kind": "inspiration",
+      "license": "MIT (prompts/models/claude-opus-5-5.js SPDX header; no repository LICENSE)",
+      "note": "ideas only, no text copied: intent gate, task order as scope limit, a failed step is not a reason to pause or ask"
+    },
+    {
       "repo": "openai/codex",
       "url": "https://github.com/openai/codex",
       "pinned_sha": null,

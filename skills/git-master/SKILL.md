@@ -62,6 +62,23 @@ Run this before opening a PR or calling a branch "ready for review". Each item i
 
 Report the five results in ≤10 lines. Any failing item means the PR is not ready.
 
+## Parallel Work: One Worktree Per Task
+
+When two or more agents, subagents or sessions change the same repository at once, give each task its own branch and worktree instead of sharing one checkout. A shared checkout lets one task's edits, `git add`, or test run land in another task's commit.
+
+```bash
+git fetch origin
+git worktree add -b <task-branch> ../<repo>-<task> origin/main   # one per task
+git worktree list                                                # see who owns what
+git worktree remove ../<repo>-<task>                             # after the branch is merged or abandoned
+```
+
+- Name the worktree path and branch after the task, and pass that path as the worker's `Workspace` and `write_scope`.
+- Never run two tasks in the same worktree, and never check out one branch in two worktrees (Git refuses it).
+- Integrate through PRs or one owner who merges the task branches; workers do not merge each other's branches.
+- Suites that share a global resource (ports, caches, databases, `/tmp` paths) can still collide across worktrees: serialize them or give each worktree its own resource.
+- Remove only worktrees you created, and only after their branch is merged or explicitly abandoned. `git worktree remove` refuses a dirty tree; do not add `--force` to get past that.
+
 ## Commit Mode
 
 Commit only the user's requested changes. Preserve unrelated dirty work.
@@ -118,6 +135,7 @@ Before any write to Git history:
 - Upstream/pushed status is known or explicitly unknown.
 - The operation matches the user's request.
 - Recovery path is known (`rebase --abort`, reflog hash, or untouched worktree).
+- Push or PR state is observed, not assumed: if you are unsure whether a push, PR creation or comment went through, check `git ls-remote origin <branch>`, `gh pr list --head <branch>` or the PR page before retrying. Never re-push or re-open blindly.
 
 Before finishing:
 
