@@ -657,3 +657,27 @@ test("routing contains no Argon model or fallback and preserves gate exclusions"
 		assert.deepEqual(ROUTING.roles[role].never, ["gemini-4-hydrogen"]);
 	}
 });
+
+test("app measurements 2026-11-27..29: notes, docs and rules stay consistent", () => {
+	const doc = fs.readFileSync(path.join(ROOT, "docs", "model-routing.md"), "utf8");
+	const media = fs.readFileSync(path.join(ROOT, "skills", "ulw", "references", "media-transcription.md"), "utf8");
+	const skill = fs.readFileSync(SKILL_PATH, "utf8");
+	const label = "[앱 실측 2026-11-27..29";
+	const measured = Object.entries(ROUTING.roles).filter(([, role]) => role.note?.startsWith(label)).map(([name]) => name);
+	assert.deepEqual(measured.sort(), ["final_review", "implementation", "long_execution", "parallel_workers", "plan", "tool_first", "verdict_review"]);
+	assert.ok(doc.includes("## Gemini app measurements 2026-11-27..29"));
+	for (const name of measured) {
+		assert.match(ROUTING.roles[name].note, /호스트[^\]]*미측정\]/, `${name}: app numbers must not claim a host measurement`);
+		assert.ok(doc.includes(`\`${name}\``), `${name} must be listed in the docs section`);
+	}
+	// Evidence moved routing text only: gates stay Neon, OCR stays Neon, Hydrogen never gates.
+	for (const role of ["plan", "final_review", "verdict_review"]) assert.match(ROUTING.roles[role].model, /^gemini-4-neon-/);
+	assert.match(ROUTING.roles.tool_first.model, /^gemini-4-neon-/);
+	assert.match(ROUTING.roles.tool_first.note, /Hydrogen CER 1\.1%.*vertical/);
+	assert.match(media, /Hydrogen은 세로쓰기·숫자 OCR에 쓰지 않는다/);
+	assert.match(media, /Carbon이며 10장씩/);
+	assert.match(skill, /Carbon은 한 번에 과제 2~4건, OCR 이미지 10장까지/);
+	assert.match(skill, /Neon 적대 검토는 한 번에 2건까지/);
+	assert.match(doc, /Carbon: 2–4 tasks per batch, 10 OCR images per batch/);
+	assert.match(doc, /Neon adversarial review: at most 2 cases per batch/);
+});

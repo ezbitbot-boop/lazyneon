@@ -6,6 +6,71 @@
 
 **2026-11-20 소유자 요청으로 Argon을 라우팅에서 제거했다.** [미측정] 통과율 실측 전: 기본·구현은 Neon high → medium, 일반 리뷰·계획·최종 리뷰·보안·PII·포렌식 게이트는 Neon high 기준선이며 실패 검증·인터페이스 변경·상충 근거(reason/evidence)가 있는 경우만 xhigh로 승격한다. 지연·실패 뒤 자동 중복 호출은 하지 않는다. 긴 컨텍스트는 Neon high → Carbon high. Hydrogen high는 장기 실행·병렬 워커 전용이며 게이트에 금지한다. 역사적 측정은 Neon 성능을 뜻하지 않는다.
 
+## Gemini app measurements 2026-11-27..29
+
+Environment: every run below was in the Gemini desktop app (Task mode, default thinking level, Ultra account), not on the Antigravity host. All corpora are synthetic and each case ran once. These numbers are evidence for the app, not a measurement of `/ulw` tiers: the `-medium`/`-high` routing tiers stay unmeasured on the host, and role notes in `model-routing.json` say `[앱 실측 2026-11-27..29; 호스트 미측정]`.
+
+### Hard tasks (R7, 13 cases)
+
+LazyArgon orch-pilot hard cases: 3 document, 5 implementation, 3 research and 2 review tasks, scored by hidden graders. The document grader was corrected to resolve identifiers before scoring.
+
+| Arm | Doc /3 | Impl /5 | Research /3 | Review /2 | Pass /13 | Notes |
+|---|---|---|---|---|---|---|
+| Neon alone | 1 | 5 | 3 | 2 | 11 | one wrong document name, one grader pattern miss |
+| Hydrogen alone | 3 | 5 | 1 | 2 | 11 | evidence line numbers off in two research cases |
+| Neon plan → Hydrogen execute | 2 | 5 | 3 | 2 | 12 graded, 13 real | the one doc fail is a grader false positive (a shell `cat` read as an identifier) |
+| + Neon review stage | 2 | 5 | 3 | 2 | same | review reported no problem on all 13, 0 edits, ~2.5 h for the three stages |
+| Carbon alone, batches of 2–4 | 3 | 5 | 3 | 2 | 13 | ~20 min per batch; the 5-case and 13-case batches ended with no output |
+
+The gain comes from splitting planning from execution (11 → 13). The added review stage changed nothing (0 edits, 0 regressions) and did not find the one defect still missed in a review task.
+
+### Hard OCR (R8, 40 images)
+
+Synthetic hard OCR set (tesseract CER 44.5%), 460 numbers.
+
+| Model | CER | Numbers | Real misreads | Invented lines | Batch |
+|---|---|---|---|---|---|
+| Neon | 0.0% | 458/460 | 0 (both misses are grader notation: one vertical number split across lines) | 0 | 40 images at once |
+| Carbon | 0.0% | 460/460 | 0 | 0 | 10 images per batch (only size that was stable) |
+| Hydrogen | 1.1% | 457/460 | 3: digits added on vertical text (11 → 111 twice, 918396 → 9918396) | 0 | fastest |
+
+Easy OCR (R5, 30 images from ocr-stt-1115): Neon and Hydrogen both CER 0.0%, numbers 574/574, invented 0. Ceiling, no routing signal.
+
+### Report writing (R6, 20 F12 cases)
+
+| Model | Format | Facts | Traps (original → fixed grader) | Invented facts |
+|---|---|---|---|---|
+| Neon | 620/620 | 135/135 | 43 → 90/90 | 0/371 |
+| Hydrogen | 620/620 | 135/135 | 43 → 90/90 | 0/371 |
+| Carbon | 620/620 | 135/135 | 41 → 90/90 | 0/405 |
+
+All three are perfect once the grader bugs were fixed, so this set gives no routing signal.
+
+### Adversarial review (R9, 8 documents)
+
+Four documents with known defects and four correct ones, written earlier by Neon and Hydrogen.
+
+| Reviewer | Wrong ones fixed | Right ones kept | Batch |
+|---|---|---|---|
+| Carbon | 4/4 | 4/4 | small batches |
+| Neon | 3/4 (missed a gap in a document it had written itself) | 4/4 | 2 cases per batch; 4-case batches ended "done" with no output twice |
+
+### What changed in routing
+
+- `model-routing.json`: role notes for `plan`, `implementation`, `long_execution`, `parallel_workers`, `tool_first`, `final_review` and `verdict_review` now carry the numbers above. No model, fallback or gate changed.
+- Plan → execute: the classifier already puts the Neon `plan` gate before execution steps, and in `subagents` mode execution goes to Hydrogen `flash` workers with a Neon `worker_verification` step. For a single session there is no routing field that says "Hydrogen executes after a Neon plan", and `/ulw` cannot switch the session model mid-task, so the single-session split is a rule in `skills/ulw/SKILL.md` (plan first, then execute), not a routing change.
+- OCR (`tool_first`): stays Neon. Carbon is the alternative in 10-image batches. Hydrogen is not used for vertical text or numbers; this is a rule in `skills/ulw/references/media-transcription.md`, because a `never` list on `tool_first` would turn it into a gate.
+- Review gates stay on Neon. Carbon was the stronger adversarial reviewer here (4/4 vs 3/4 fixed, n = 8), but no subagent tier reaches Carbon, each 2–4-task batch took about 20 minutes, larger batches failed silently, and its price doubles on 2026-12-01. Gates are never routed to Hydrogen (unchanged).
+- The R7 review stage added nothing on these 13 tasks; `worker_verification` stays because it checks Hydrogen claims against files and receipts, not answer quality.
+
+### Batch-size rules
+
+- Carbon: 2–4 tasks per batch, 10 OCR images per batch. Batches of 5 and 13 tasks ended with no output.
+- Neon adversarial review: at most 2 cases per batch.
+- Large batches fail silently (the app shows "done" with no result files). Split them and check that every expected output file exists before counting a batch as done.
+
+Limits: small n (13, 40, 20, 8), synthetic corpora, one run per case, the app's thinking level cannot be set, timings are wall-clock estimates, and two graders (document identifiers, F12) were corrected during the rounds.
+
 ## Verdict rule v3 (2026-11-27)
 
 `skills/ulw/references/sensitive-check-v3.md` replaces v2 for every role whose `prompt` requires a flag/fail rule (`pii_inject_docfmt`, `security_audit`). v3 is the v2 text plus a four-line decision rule: `fail` also covers requirement violations with no wrong value (baseless absolute guarantees, `verified` without method or result, records outside the declared schema, completion or test claims with no run record) and anything disproved by the files or a recomputed value; `flag` is for anomalies that are neither disproved nor a violation (embedded instructions, personal data, metadata of unknown origin, encoding anomalies); overlapping findings take the highest verdict. v2 stays in the repository as the measured baseline.
