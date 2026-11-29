@@ -171,6 +171,8 @@ Stop 단계의 자기 점검은 기본으로 켜져 있다. 최종 답변에 근
 
 라우팅의 단일 기준은 `skills/ulw/references/model-routing.json`이다. Neon이 판단하고 일반 작업의 Hydrogen 워커(`flash`)가 수집·구현한다. 서브에이전트 `pro`는 이름과 달리 Hydrogen XHigh로 실행되므로(antigravity-cli #1824, #1710) Neon 판단은 서브에이전트로 넘기지 않고 Neon 세션이 직접 한다. 비-Neon 세션에서 Neon이 필요한 단계는 위임하지 않고 거부하며 모델 선택기에서 Gemini 4 Neon을 고르라고 안내한다. PII·민감정보·보안 감사·포렌식 판정·증거 자료가 있는 작업은 `delegation: "forbidden"`으로, 서브에이전트와 Orchestrator 없이 모든 단계를 Neon 단독 세션에서 처리한다. 호스트가 보고한 Neon 세션이 필요한 티어 이상이면 게이트는 `in_session`, `pending`으로 배정한다. 분류는 검증 PASS가 아니며 실행 근거가 필요하다. Neon high 기준선이며 근거 있는 해당 게이트 승격 시에만 `xhigh 권장, high로 진행`을 안내한다. 미보고 수준은 `[미확인]` 안내 후 진행한다. SessionStart 보고 모델은 `.lazyneon/session-model.json`에 저장되어 분류 CLI와 공유된다. Antigravity 안의 Neon 컨텍스트는 최대 512K 토큰이다([모델 문서](https://antigravity.google/docs/models)). 호스트 매핑과 모델 성능은 [미측정]이다.
 
+Antigravity CLI 1.5.17부터 커스텀 에이전트가 처리하는 대화(`agy --agent <이름>`·`agy acp --agent <이름>` 실행, 플러그인 에이전트와 그 서브에이전트)에는 기본 에이전트보다 높은 quota 비율이 적용된다. Google은 [antigravity-cli #1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)을 의도된 동작으로 닫았고 비율은 밝히지 않았다(보고자 측정: 1.5.16 대비 토큰당 4.00×). LazyNeon 코어는 커스텀 에이전트를 제공하지 않으므로 `--agent` 없이 실행한다. 동반 플러그인 `lazyneon-workspace`의 `humanize-korean`은 플러그인 에이전트(`agents/humanize-*.md`)를 호출하므로 그 호출에는 높은 비율이 적용된다. 자세한 내용은 [model-routing.md](docs/model-routing.md)에 있다.
+
 ## Updates
 
 기본값은 알림만 제공하는 방식이다. SessionStart는 main 브랜치에서 origin/main을 최대 24시간에 한 번 확인한다. 원격 ref만 fetch하며 각 Git 호출은 5초, 세션 확인 전체는 12초 예산 안에 끝낸다. Git 최상위 경로와 플러그인 실제 경로가 다르면 확인·갱신을 거부한다. 잠금은 PID·생성시각을 기록하며 60초 이상 지난 죽은 소유자의 잠금만 회수한다. 파일이나 HEAD를 자동으로 바꾸지 않는다. 새 커밋이 있으면 다음 한 줄을 세션에 넣는다.
