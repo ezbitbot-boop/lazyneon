@@ -59,23 +59,50 @@ async function readInput() {
 // ASCII signals match whole words only ("PR" must not hit "print"); Korean signals keep substring matching for particles.
 function hasSignal(lower, signal) {
 	const s = signal.toLowerCase();
+	if (s === "타일") return /(?<![가-힣])타일/u.test(lower); // Match 타일을, but not 스타일.
 	if (!/^[\x00-\x7f]+$/.test(s)) return lower.includes(s);
 	const escaped = s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`).test(lower);
 }
 
-function scoreKinds(prompt, taskKinds) {
+// Keep the direction: a pixel-art drawing of a photo album has no source photo.
+function pixelConversion(text, sources, targets) {
+	if (!sources.length || !targets.length) return false;
+	return targets.some(target => {
+		if (["pixelate", "pixelize", "픽셀화"].includes(target)) return true;
+		const index = text.indexOf(target);
+		const before = text.slice(0, index);
+		const after = text.slice(index + target.length);
+		if (sources.some(source => hasSignal(before, source))) {
+			return /(?:→|->|\b(?:convert|turn|transform|to|into|as)\b)/.test(before + target)
+				|| /^(?:로|으로)|변환|바꿔|바꾸/.test(after);
+		}
+		const from = /\bfrom\b(.*)/.exec(after);
+		return from && sources.some(source => hasSignal(from[1], source));
+	});
+}
+
+function scoreKinds(prompt, taskKinds, roles) {
 	const lower = prompt.toLowerCase();
 	const scores = {};
 	for (const [kind, def] of Object.entries(taskKinds)) {
-		let score = 0;
-		for (const kw of def.signals.keywords) {
-			if (hasSignal(lower, kw)) score += 2;
-		}
-		for (const pat of def.signals.patterns) {
-			if (hasSignal(lower, pat)) score += 1;
-		}
-		scores[kind] = score;
+		const keywords = def.signals.keywords.filter(kw => hasSignal(lower, kw));
+		const patterns = def.signals.patterns.filter(pat => hasSignal(lower, pat));
+		// A conversion needs both a source image and a pixel-art destination.
+		scores[kind] = kind === "pixel_art_conversion" && !pixelConversion(lower, keywords, patterns)
+			? 0 : 2 * keywords.length + patterns.length;
+	}
+	if (scores.pixel_art_conversion) scores.pixel_art_exact = 0;
+	// In "review a sprite sheet", the sheet is an input to the gate.
+	if (scores.pixel_art_exact && !scores.implementation && !/\b(?:draw|make|generate)\b|그려|그리|제작/i.test(lower)) {
+		const existingTask = scores.mechanical || scores.count_extract || scores.media_transcribe ||
+			Object.keys(taskKinds).some(k => scores[k] && isGate(roles, taskKinds[k].role));
+		if (existingTask) scores.pixel_art_exact = 0;
+	}
+	// Specific art work replaces generic "create" or "convert" execution steps.
+	if (scores.pixel_art_exact || scores.pixel_art_conversion) {
+		scores.implementation = 0;
+		scores.mechanical = 0;
 	}
 	return scores;
 }
@@ -298,7 +325,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 	}
 
 
-	const scores = scoreKinds(prompt, task_kinds);
+	const scores = scoreKinds(prompt, task_kinds, roles);
  const mechanicalCheck = /매니페스트|manifest|해시|hash/i.test(prompt) && /검증|대조|맞는지|verify|check/i.test(prompt)
   && !['forensic_verdict','sensitive','security_audit','plan','final_review'].some(k => scores[k] > 0)
   && !/위변조|진위|authentic|forensic|판단/i.test(prompt);
@@ -323,7 +350,11 @@ export function classifyTask(prompt, hostPayload = {}) {
  const longContext=(scores.long_context??0)>0||tokenCounts.some(n=>n>=250000)||shorthand;
  const reading=kind==='general'&&/요약|설명|읽기|summari[sz]e|explain|\bread\b/i.test(prompt);
  const docTypo=/오타|typo/i.test(prompt)&&/\.md\b/i.test(prompt)&&!/[4-9]\s*개|\d{2,}\s*(?:개|files)/i.test(prompt)&&([...prompt.matchAll(/\.md\b/gi)].length<=3);
- const size=longContext||reading||docTypo?'single':classifySize(prompt,modes);
+ // Exact-rule drawing needs a Hydrogen worker even for one asset. Conversion
+ // batches stay in the Neon session because its workers would run Hydrogen.
+ let size = classifySize(prompt, modes);
+ if (longContext || reading || docTypo || scores.pixel_art_conversion) size = "single";
+ else if (scores.pixel_art_exact && !hydrogenExcluded && kind !== "count_extract") size = "subagents";
 	const mode = size === "subagents" && !hydrogenExcluded ? "subagents" : "single";
 
 	const kindDef = task_kinds[kind];
@@ -342,7 +373,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 	const unverifiedSensitive = hydrogenExcluded && !sessionModel ? "[미확인] 세션 모델 미보고: 민감 작업은 Orchestrator가 아닌 Gemini 4 Neon 단독 세션에서만 한다" : null;
 	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
 	const workerModel = mode === "subagents" ? (isGate(roles, roleName) ? model : roles.parallel_workers.model) : null;
-	const executionRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && ["implementation", "long_execution", "script_first", "mechanical"].includes(task_kinds[k].role)).map(k => task_kinds[k].role))];
+	const executionRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && ["implementation", "long_execution", "script_first", "mechanical", "pixel_art_exact", "pixel_art_conversion"].includes(task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const steps = gateSteps.length ? [
 		...gateSteps.filter(step => step.role === "plan"),
 		...executionRoles.map(role => ({ role, model: longContext ? roles.long_context.model : mode === "subagents" ? roles.parallel_workers.model : roles[role].model, action: act(longContext ? roles.long_context.model : roles[role].model, longContext ? "long_context" : role, mode) })),

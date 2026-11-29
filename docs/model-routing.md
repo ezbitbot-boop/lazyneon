@@ -6,6 +6,22 @@
 
 **2026-11-20 소유자 요청으로 Argon을 라우팅에서 제거했다.** [미측정] 통과율 실측 전: 기본·구현은 Neon high → medium, 일반 리뷰·계획·최종 리뷰·보안·PII·포렌식 게이트는 Neon high 기준선이며 실패 검증·인터페이스 변경·상충 근거(reason/evidence)가 있는 경우만 xhigh로 승격한다. 지연·실패 뒤 자동 중복 호출은 하지 않는다. 긴 컨텍스트는 Neon high → Carbon high. Hydrogen high는 장기 실행·병렬 워커 전용이며 게이트에 금지한다. 역사적 측정은 Neon 성능을 뜻하지 않는다.
 
+## Pixel-art app measurements 2026-11-30
+
+The three routable models ran the same 24 synthetic cases in Task mode, four cases per batch. The pass count includes all six icons, eight sprites, five tiles and five conversions. Mean structural similarity (SSIM) covers only the five conversions and compares each output with the downscaled source.
+
+| Model | Cases passed | Mean photo SSIM | Failed checks |
+|---|---|---|---|
+| Hydrogen | 24/24 | 0.866 | All checks passed |
+| Neon | 23/24 | 0.921 | Brick tile seams on both axes |
+| Carbon | 22/24 | 0.849 | Brick tile seam on the y-axis and fruit-bowl colour fidelity |
+
+Prefer Hydrogen for seamless tiles, sprite sheets and drawings with fixed palette or canvas limits. Prefer Neon when converting an existing photo or illustration to pixel art, including conversions with size or colour limits. Carbon had the fewest passes and the lowest mean photo SSIM. A one-case gap on 24 cases is weak evidence. Host thinking tiers remain unmeasured.
+
+For exact-rule drawing, the classifier schedules a Hydrogen worker and a Neon verification step even for one asset. Conversion batches run in the Neon session. The existing protected-material rule keeps all steps in a direct Neon session.
+
+Source files are the November 30 benchmark summary (`pixelart-7models-1130.md`), the checks in `pixelart-bench/scorer.py` and the per-case results in `runs/<model>/score.json`.
+
 ## Gemini app measurements 2026-11-27..29
 
 Environment: every run below was in the Gemini desktop app (Task mode, default thinking level, Ultra account), not on the Antigravity host. All corpora are synthetic and each case ran once. These numbers are evidence for the app, not a measurement of `/ulw` tiers: the `-medium`/`-high` routing tiers stay unmeasured on the host, and role notes in `model-routing.json` say `[앱 실측 2026-11-27..29; 호스트 미측정]`.
@@ -153,6 +169,8 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 | `forensic_verdict` | `forensic_verdict` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `count_extract` | `script_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `media_transcribe` | `tool_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
+| `pixel_art_exact` | `pixel_art_exact` | `gemini-4-hydrogen-high` | `-` |
+| `pixel_art_conversion` | `pixel_art_conversion` | `gemini-4-neon-high` | `-` |
 | `mechanical` | `mechanical` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `plan` | `plan` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `judgment` | `verdict_review` | `gemini-4-neon-high` | `gemini-4-neon-high` |

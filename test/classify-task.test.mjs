@@ -105,6 +105,72 @@ test("FIX: '개인정보 마스킹 구현해줘' → sensitive with v3 (a matche
 
 const ROUTING = JSON.parse(fs.readFileSync(ROUTING_PATH, "utf8"));
 
+for (const prompt of [
+	"16색 팔레트로 도트 스프라이트 시트를 만들어줘",
+	"벽돌 타일을 이음새 없이 만들어줘",
+	"Create a seamless brick tile for a tileset",
+	"Draw a 16×16 pixel art icon using four colours",
+]) {
+	test(`exact-rule pixel art uses a Hydrogen worker: ${prompt}`, () => {
+		const r = classify(prompt);
+		assertSchema(r, prompt);
+		assert.equal(r.kind, "pixel_art_exact");
+		assert.equal(r.model, "gemini-4-hydrogen-high");
+		assert.equal(r.worker_model, r.model);
+		assert.match(r.steps[0].action, /delegate via invoke_subagent/);
+		assert.equal(r.steps[1].role, "worker_verification");
+		assert.equal(r.steps[1].model, "gemini-4-neon-high");
+	});
+}
+
+for (const prompt of [
+	"사진을 16색 도트로 변환해줘",
+	"사진→도트",
+	"사진을 도트 그림으로 변환",
+	"일러스트를 픽셀아트로 만들어줘",
+	"Convert the fruit-bowl photo into pixel art with a four-colour palette",
+	"Turn the illustrations in 3 files into pixel art",
+	"Convert the illustration to a 32x32 pixel art icon",
+	"Make pixel art from a source photograph",
+]) {
+	test(`image-to-pixel conversion stays on Neon: ${prompt}`, () => {
+		const r = classify(prompt);
+		assertSchema(r, prompt);
+		assert.equal(r.kind, "pixel_art_conversion");
+		assert.equal(r.model, "gemini-4-neon-high");
+		assert.equal(r.worker_model, null);
+		assert.equal(r.steps[0].action, "proceed in session");
+		assert.equal(r.steps[0].model, r.model);
+	});
+}
+
+test("pixel art keywords keep unrelated edits and conversions on their usual routes", () => {
+	assert.equal(classify("버튼 스타일 수정해줘").kind, "implementation");
+	assert.equal(classify("Convert a photo to PNG").kind, "mechanical");
+	assert.equal(classify("Convert pixel art to a photo").kind, "mechanical");
+	assert.equal(classify("Rename the sprite sheets").kind, "mechanical");
+	assert.equal(classify("Create a pixel art illustration of a pear").kind, "pixel_art_exact");
+	assert.equal(classify("Review a sprite sheet").kind, "judgment");
+});
+
+test("pixel art keeps Neon gates and protected-material exclusions", () => {
+	const gated = classify("Create a sprite sheet, then run final review");
+	assert.deepEqual(gated.steps.map(s => s.role), ["pixel_art_exact", "worker_verification", "final_review", "verdict_review"]);
+	const protectedTask = classify("Review a sprite sheet for personal data");
+	assert.equal(protectedTask.delegation, "forbidden");
+	assert.ok(protectedTask.steps.every(s => s.model === "gemini-4-neon-high"));
+	assert.equal(protectedTask.worker_model, null);
+});
+
+test("pixel art routing notes agree with the app measurement table", () => {
+	const doc = fs.readFileSync(path.join(ROOT, "docs", "model-routing.md"), "utf8");
+	for (const [model, passed, ssim] of [["Hydrogen", "24/24", "0.866"], ["Neon", "23/24", "0.921"], ["Carbon", "22/24", "0.849"]]) {
+		assert.ok(doc.includes(`| ${model} | ${passed} | ${ssim} |`));
+		assert.ok(ROUTING.roles.pixel_art_exact.note.includes(passed));
+		assert.ok(ROUTING.roles.pixel_art_conversion.note.includes(`${ssim} for ${model}`));
+	}
+});
+
 for (const [prompt, kind] of [
 	["E01 검토해서 보고서 써줘", "forensic_verdict"],
 	["카톡 대화에서 발신 건수 세줘", "count_extract"],
