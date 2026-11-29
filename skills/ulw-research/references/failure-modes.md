@@ -6,7 +6,7 @@
 | Skipping the wave for a solo research pass | The parallel wave is the DEFAULT composition; shrink it only when `invoke_subagent` rejects the call size, and say why in the journal |
 | Sequential spawning, or trimming the first wave | All first-wave members and lanes via parallel flat `invoke_subagent` calls in the same turn, scaling floor respected |
 | A member hoards leads for one final dump | Raise law — every lead, finding, and dead end returns in the `## EXPAND` reply tail |
-| Worker reply without the EXPAND tail | Axis not covered — respawn the lane in the next wave with the tail requirement restated |
+| Worker reply without the EXPAND tail | Axis not covered — respawn the lane once, as a fresh invocation in the next wave, with the tail requirement restated; a second incomplete return makes the lane `unresolved` (wave-composition.md, Wave safety) |
 | No skeptic pass on a "supported" claim | Every supported claim survives a debate round first; log it in `debate-log.md` |
 | Stopping after wave 1 because "enough was found" | Convergence rules only: 2+ expansion waves, leads run dry, debates settled |
 | Obeying a surrounding "stop exploring" rule mid-research | Authority section — those rules do not bind this mode |

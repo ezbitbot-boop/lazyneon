@@ -9,7 +9,7 @@
 - rules: goal continuation (restate scope as an intent gate, task order is the scope limit, a failed step is not a reason to pause or ask, stop only on external-blocker evidence, report unrun checks as `미실행`) and recovery (observe before resubmitting; one git worktree per parallel task). Ideas credited to `dbc-hbin/omp-superkit` (MIT file) in `docs/SKILL-SOURCES.md`; no text copied. Rules stay within the 16,000B/24,000B budget.
 - ulw-research / ulw: wave safety. In-flight subagents never exceed the budget line, a "done" lane with an empty reply or missing artifact is checked and then rerun once with half the batch, 429/quota errors back off (30 s → 60 s → 120 s) and halve the cap, and result files are verified to exist before reporting.
 - git-master: per-task git worktree isolation for parallel work on one repository, and push/PR state is observed before any retry.
-- docs: Antigravity CLI 1.5.17+ bills custom-agent conversations (`--agent`, plugin agents) at a higher quota rate (antigravity-cli #1890, closed by Google as intended); LazyNeon core ships no custom agent.
+- docs: custom-agent conversations (`--agent`, plugin agents) are billed at a higher quota rate (antigravity-cli #1890, closed by Google as intended; first observed on CLI 1.5.17 by the reporter); LazyNeon core ships no custom agent.
 
 # 0.4.4 — 2026-11-26
 
