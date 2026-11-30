@@ -138,7 +138,7 @@ notepad "$cfg\local.json"
 | `[DESTRUCTIVE GUARD] BLOCKED` | 드라이브 루트·홈 폴더·작업 폴더 밖을 통째로 지우는 명령 | 끌 수 없다. 꼭 지워야 하면 Finder/탐색기에서 직접 지우거나, 작업 폴더 안의 대상을 이름으로 지정하게 한다 |
 | 답이 끝난 뒤 "[SELF-CHECK]"로 한두 번 더 확인함, 쿼터가 빨리 줄어듦 | 자기 점검 (아래 "자기 점검의 추가 턴과 비용") | `selfCheck`를 `false`로 |
 | 인터넷 없는 PC, 또는 사건 PC에서 외부 접속을 전혀 원하지 않음 | 업데이트 확인(GitHub)·웹 조회 스킬 | `offline`을 `true`로 |
-| 매번 업데이트 안내가 거슬림 | 하루 한 번 업데이트 확인 | `updateCheck`를 `false`로. 업데이트는 `node bin/lazyneon update`로 직접 한다 |
+| 매번 업데이트 안내가 거슬림 | 하루 한 번 업데이트 확인 | `updateCheck`를 `false`로. 업데이트는 직접 한다: `node bin/lazyneon update`는 미리보기만 하고, 출력된 커밋을 검토한 뒤 `node bin/lazyneon update --to <SHA>`로 적용한다 |
 | "switch the model picker to Gemini 4 Neon" 또는 "sensitive task needs a direct Gemini 4 Neon session" | Neon이 필요한 작업인데 세션이 다른 모델이거나 Orchestrator | 모델 선택기에서 Gemini 4 Neon을 고르고 새 대화를 연다 |
 | `Evidence`라는 폴더 안에서 파일 쓰기가 전부 막힘 | 동반 플러그인의 증거 보호 가드 | 동반 플러그인 쪽 문제다. lazyneon-workspace를 최신으로 업데이트한다. 이 가드는 설정 파일로 끌 수 없다 |
 | 세션 시작 블록이 안 보임 | 등록 실패 또는 앱이 `node`를 못 찾음 | 위 1단계의 doctor를 다시 실행하고 Antigravity를 완전히 껐다 켠다. 그래도 안 되면 [미확인] 영역이므로 화면을 캡처해 문의한다 |
@@ -165,11 +165,13 @@ Stop 단계의 자기 점검은 기본으로 켜져 있다. 최종 답변에 근
 
 ## 구성
 
-상태는 `.lazyneon/`, 설정은 `config/local.json`, 환경변수는 `LAZYNEON_*`, 피드백 기본 경로는 `~/.lazyneon/feedback`이다. SessionStart는 업데이트를 안내만 하며 설치 코드를 변경하지 않는다. 갱신은 `node bin/lazyneon update`로 명시적으로 실행한다. `LAZYNEON_OFFLINE=1` 또는 `LAZYNEON_NO_AUTO_UPDATE=1`이 켜기 설정보다 우선한다. `LAZYNEON_OFFLINE=1`은 doctor의 live RPC 조회를 막는다. doctor는 `--live`를 줄 때만 실행 중인 Antigravity language server에 접속해 플러그인 로딩 상태를 읽는다(기본은 접속하지 않음).
+상태는 `.lazyneon/`, 설정은 `config/local.json`, 환경변수는 `LAZYNEON_*`, 피드백 기본 경로는 `~/.lazyneon/feedback`이다. SessionStart는 업데이트를 안내만 하며 설치 코드를 변경하지 않는다. 갱신은 `node bin/lazyneon update`(미리보기)와 `--to <SHA>`(검토한 커밋 적용)로 명시적으로 실행한다. `LAZYNEON_OFFLINE=1` 또는 `LAZYNEON_NO_AUTO_UPDATE=1`이 업데이트 확인 설정보다 우선한다. `LAZYNEON_OFFLINE=1`은 doctor의 live RPC 조회를 막는다. doctor는 `--live`를 줄 때만 실행 중인 Antigravity language server에 접속해 플러그인 로딩 상태를 읽는다(기본은 접속하지 않음).
 
 선택적 동반 플러그인 `lazyneon-workspace`는 도메인 스킬을 별도로 제공한다. SessionStart와 doctor는 형제 폴더의 plugin.json 이름·버전으로 선택적 companion(>=0.1.0)을 읽기 전용 검사한다. 설치되어 있으면 호환성을 알리며, 없으면 doctor에만 forensic/legal skills not installed를 표시한다. 실패해도 세션을 차단하지 않는다. 코어만 `.lazyneon/`과 write_chunk, destructive, markdown_structure, json_schema, stop_claim, lookup, post_tool_feedback 가드를 소유한다. 코어 SessionStart가 `pins.md`, `ulw-scope.md`를 읽어 런타임 문맥에 주입한다. 동반 플러그인의 별도 파일 읽기 API를 약속하지 않는다. Core declares optional companion >=0.1.0; the supported pairing requires core >=0.3.0. Their version numbers need not match. See [hook order](docs/hook-coexistence.md) and [measurement protocol](docs/measurement.md).
 
 라우팅의 단일 기준은 `skills/ulw/references/model-routing.json`이다. Neon이 판단하고 일반 작업의 Hydrogen 워커(`flash`)가 수집·구현한다. 서브에이전트 `pro`는 이름과 달리 Hydrogen XHigh로 실행되므로(antigravity-cli #1824, #1710) Neon 판단은 서브에이전트로 넘기지 않고 Neon 세션이 직접 한다. 비-Neon 세션에서 Neon이 필요한 단계는 위임하지 않고 거부하며 모델 선택기에서 Gemini 4 Neon을 고르라고 안내한다. PII·민감정보·보안 감사·포렌식 판정·증거 자료가 있는 작업은 `delegation: "forbidden"`으로, 서브에이전트와 Orchestrator 없이 모든 단계를 Neon 단독 세션에서 처리한다. 호스트가 보고한 Neon 세션이 필요한 티어 이상이면 게이트는 `in_session`, `pending`으로 배정한다. 분류는 검증 PASS가 아니며 실행 근거가 필요하다. Neon high 기준선이며 근거 있는 해당 게이트 승격 시에만 `xhigh 권장, high로 진행`을 안내한다. 미보고 수준은 `[미확인]` 안내 후 진행한다. SessionStart 보고 모델은 `.lazyneon/session-model.json`에 저장되어 분류 CLI와 공유된다. Antigravity 안의 Neon 컨텍스트는 최대 512K 토큰이다([모델 문서](https://antigravity.google/docs/models)). 호스트 매핑과 모델 성능은 [미측정]이다.
+
+커스텀 에이전트가 처리하는 대화에는 기본 에이전트보다 높은 quota 비율이 적용된다. Google은 [antigravity-cli #1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)을 의도된 동작으로 닫으면서 그 범위를 `.agents/agents/*`, 플러그인 에이전트, 그 서브에이전트가 실행하는 대화로 설명했다. 비율과 시작 버전은 밝히지 않았다. 보고자는 Antigravity CLI 1.5.17에서 처음 관찰했다(`agy acp --agent <이름>` 실행, 1.5.16 대비 토큰당 4.00×). 기본 에이전트와 내장 에이전트는 바뀌지 않았다고 했다. LazyNeon 코어는 커스텀 에이전트를 제공하지 않으므로 `--agent` 없이 실행한다. 동반 플러그인 `lazyneon-workspace`의 `humanize-korean`은 플러그인 에이전트(`agents/humanize-*.md`)에 일을 맡긴다. `--agent` 없이 연 기본 세션에서 이 위임이 높은 비율로 계산되는지는 [미확인]이다. 자세한 내용은 [model-routing.md](docs/model-routing.md)에 있다.
 
 ## Updates
 
@@ -179,15 +181,33 @@ Stop 단계의 자기 점검은 기본으로 켜져 있다. 최종 답변에 근
 LazyNeon update available: <old7> → <new7> (N commits). Run: <one-line command>
 ```
 
-설치 저장소에서 다음 명령을 실행하면 두 버전 사이의 커밋 목록을 보여준 뒤 업데이트한다(Mac 터미널, Windows PowerShell 모두 같다). ZIP으로 받은 폴더에서는 동작하지 않는다.
+업데이트는 두 단계다(Mac 터미널, Windows PowerShell 모두 같다). ZIP으로 받은 폴더에서는 동작하지 않는다. 지금 설치본에 이 두 단계 방식이 아직 없다면(`update --to`를 모르는 이전 버전) 아래 '이전 버전 설치본' 절차를 먼저 따른다. 먼저 미리보기를 실행한다. origin/main을 fetch해 두 버전 사이의 커밋 목록, 바뀔 내용 전체를 보여 주는 `git diff` 명령, 대상 커밋의 전체 SHA가 든 적용 명령을 출력하고 아무것도 바꾸지 않는다. `git log -p`와 달리 끝점 diff는 merge 커밋에만 있는 변경도 보여 준다.
 
 ```sh
 node bin/lazyneon update
 ```
 
-로컬 변경이나 미추적 파일이 있으면 거부한다. 갱신이 무시된(.gitignore) 로컬 파일을 덮어써야 하면 그 파일을 알리고 거부한다. fast-forward만 허용하므로 로컬 커밋과 원격 이력이 갈라졌을 때도 거부한다. stash, rebase, 강제 덮어쓰기는 하지 않는다. 알림에 나오는 명령에는 설치 경로가 포함되어 있다. `config/local.json`은 Git이 무시하는 파일이라 업데이트에 영향을 주지 않는다.
+diff를 검토한 뒤 출력된 명령으로 그 커밋만 적용한다.
 
-SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변수는 기존 `autoUpdate()` 직접 호출의 호환 옵션이며 세션 훅에서는 무시한다. `LAZYNEON_NO_UPDATE_CHECK=1`(또는 설정 파일 `"updateCheck": false`)은 세션의 확인과 자동 갱신을 모두 끈다. 기존 `LAZYNEON_NO_AUTO_UPDATE=1`도 유지된다. `LAZYNEON_OFFLINE=1`(또는 `"offline": true`)은 항상 우선하며 세션 확인과 수동 update도 막는다. 실패한 확인도 24시간 동안 재시도하지 않는다.
+```sh
+node bin/lazyneon update --to <SHA>
+```
+
+`--to`는 40자 전체 SHA만 받는다. 그 커밋이 지금도 origin/main 이력에 있어야 하고 현재 HEAD에서 fast-forward되어야 한다. 검토 뒤에 origin/main이 더 움직여도 검토한 커밋까지만 올린다. 검토하지 않은 새 HEAD를 따라가지 않으려는 장치다. 서명이나 릴리스 태그 검증은 하지 않으므로 신뢰의 근거는 저장소 이력과 사람의 diff 검토다. 로컬 변경이나 미추적 파일이 있으면 거부한다. 갱신이 무시된(.gitignore) 로컬 파일을 덮어써야 하면 그 파일을 알리고 거부한다. 로컬 커밋과 원격 이력이 갈라졌을 때도 거부한다. stash, rebase, 강제 덮어쓰기는 하지 않는다. 알림에 나오는 명령에는 설치 경로가 포함되어 있다. `config/local.json`은 Git이 무시하는 파일이라 업데이트에 영향을 주지 않는다.
+
+이전 버전 설치본: 이 방식이 들어오기 전 버전은 이번 업데이트를 받을 때 아직 예전 `update`(바로 origin/main HEAD로 fast-forward)를 실행한다. 그 한 번도 검토하려면 설치 폴더에서 예전 `update` 대신 다음을 차례로 실행한다(Mac 터미널, Windows PowerShell 모두 같다). 두 SHA를 먼저 적어 두고 검토와 적용에 같은 SHA를 쓴다. 그 사이에 세션 확인이 `FETCH_HEAD`를 바꿔도 검토하지 않은 커밋이 들어오지 않는다.
+
+```sh
+git status --porcelain
+git fetch origin main
+git rev-parse HEAD FETCH_HEAD
+git diff --no-ext-diff --no-textconv <BASE> <TARGET>
+git merge --ff-only --no-overwrite-ignore <TARGET>
+```
+
+첫 줄이 아무것도 출력하지 않아야 한다. 셋째 줄이 출력한 두 SHA가 차례로 `<BASE>`와 `<TARGET>`이다. `--no-overwrite-ignore`는 `config/issuer.json` 같은 무시된 로컬 파일을 덮어쓰지 않게 한다.
+
+SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변수는 이제 어떤 경로에서도 설치 코드를 바꾸지 않는다(예전 `autoUpdate()` 직접 호출의 자동 fast-forward는 검토 없이 HEAD를 따라가므로 제거했다). `LAZYNEON_NO_UPDATE_CHECK=1`(또는 설정 파일 `"updateCheck": false`)은 세션의 확인을 끈다. 기존 `LAZYNEON_NO_AUTO_UPDATE=1`도 같은 뜻으로 유지된다. `LAZYNEON_OFFLINE=1`(또는 `"offline": true`)은 항상 우선하며 세션 확인과 수동 update도 막는다. 실패한 확인도 24시간 동안 재시도하지 않는다.
 
 출처를 기록하는 보고서에는 `plugin: {version, commit, dirty}`가 들어간다. `scripts/provenance.mjs`의 `pluginProvenance()`로 같은 정보를 얻을 수 있다. commit은 플러그인 저장소의 전체 SHA이며 작업 대상 저장소의 SHA가 아니다. Git 정보가 없는 배포본에서는 commit과 dirty가 null이다.
 
@@ -267,10 +287,10 @@ Windows에서는 doctor의 live RPC 진단을 지원하지 않으며 정적 검�
 | `LAZYNEON_LOOKUP_WARN` | 기본 활성, 0이면 조회 실패 경고 해제 |
 | `LAZYNEON_LS_RPC_MOCK_JSON` | doctor 테스트용 모의 RPC JSON, 실시간 검증 아님 |
 | `LAZYNEON_TEST_SKILL_ROOT` | doctor 테스트용 스킬 루트 |
-| `LAZYNEON_OFFLINE` | 1이면 live RPC 및 자동 갱신 금지 |
-| `LAZYNEON_NO_UPDATE_CHECK` | 1이면 세션 업데이트 확인과 자동 갱신 금지 |
-| `LAZYNEON_AUTO_UPDATE` | 기존 `autoUpdate()` 직접 호출 전용; SessionStart에서는 무시 |
-| `LAZYNEON_NO_AUTO_UPDATE` | 1이면 자동 갱신 금지, 켜기보다 우선 |
+| `LAZYNEON_OFFLINE` | 1이면 live RPC, 업데이트 확인, 수동 update 금지 |
+| `LAZYNEON_NO_UPDATE_CHECK` | 1이면 세션 업데이트 확인 금지 |
+| `LAZYNEON_AUTO_UPDATE` | 무시된다. 어떤 값이어도 설치 코드를 바꾸지 않는다 |
+| `LAZYNEON_NO_AUTO_UPDATE` | 1이면 세션 업데이트 확인 금지(`LAZYNEON_NO_UPDATE_CHECK`와 같음) |
 | `LAZYNEON_CONFIG` | 설정 파일 경로. 기본 `config/local.json`(플러그인 폴더) |
 
 셸 인터프리터의 `-c`/`-e`/`--eval`/`-Command` 인라인 프로그램은 쓰기 여부를 정적으로 증명할 수 없어 전체 명령을 쓰기 크기에 포함한다. 작은 읽기 원라이너는 통과한다.

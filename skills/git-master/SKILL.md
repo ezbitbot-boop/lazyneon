@@ -62,6 +62,24 @@ Run this before opening a PR or calling a branch "ready for review". Each item i
 
 Report the five results in ≤10 lines. Any failing item means the PR is not ready.
 
+## Parallel Work: One Worktree Per Task
+
+When two or more agents, subagents or sessions change the same repository at once, give each task its own branch and worktree instead of sharing one checkout. A shared checkout lets one task's edits, `git add`, or test run land in another task's commit.
+
+```bash
+git fetch origin
+git worktree add -b <task-branch> ../<repo>-<task> <base>       # one per task; <base> = the task's agreed base commit
+git worktree list                                                # see who owns what
+git worktree remove ../<repo>-<task>                             # after the branch is merged or abandoned
+```
+
+- Name the worktree path and branch after the task. In Antigravity, `invoke_subagent`'s `Workspace` takes a mode, not a path: `"inherit"` (current workspace), `"branch"` (a new isolated clone, meant for agents that edit code in parallel) or `"share"` (a new workspace sharing the repository), per the agy built-in tool docs. How a `"branch"` clone's commits come back to the lead is [미확인]; check before relying on it. For a worktree you created yourself, put its path in the worker's `Prompt` and `범위`/`write_scope` and tell it to work only there. Edit-only workers do not run commands, so the lead confirms each worktree's branch and edits itself before committing and integrating: `git -C <path> rev-parse --abbrev-ref HEAD`, `git -C <path> status --short --untracked-files=all` (without the flag a new directory shows as one `?? dir/` line that hides its files), `git -C <path> diff <base>` for tracked changes, and open every untracked (`??`) file, which plain `git diff` does not show.
+- Pick `<base>` deliberately: `origin/main` for independent changes, the current feature branch or commit when the tasks build on work that exists only there. A new worktree does not carry uncommitted changes: commit what the workers need first, or keep that task in the original checkout.
+- Never run two tasks in the same worktree, and never check out one branch in two worktrees (Git refuses it).
+- Integrate through PRs or one owner who merges the task branches; workers do not merge each other's branches. A worker's edits reach integration only as commits on its task branch: the worker (or the lead, from the worktree's `git status` and `git diff`) commits them before the lead merges or cherry-picks. Run the combined tests after integration, on the branch that holds every task's commits, never on a checkout still missing some of them.
+- Suites that share a global resource (ports, caches, databases, `/tmp` paths) can still collide across worktrees: serialize them or give each worktree its own resource.
+- Remove only worktrees you created, and only after their branch is merged or explicitly abandoned. `git worktree remove` refuses a dirty tree; do not add `--force` to get past that. It does delete ignored files: run `git -C <worktree> status --ignored --short` first and move out anything that must survive (`.lazyneon/` evidence, `config/local.json`, build artifacts someone still needs).
+
 ## Commit Mode
 
 Commit only the user's requested changes. Preserve unrelated dirty work.
@@ -118,6 +136,7 @@ Before any write to Git history:
 - Upstream/pushed status is known or explicitly unknown.
 - The operation matches the user's request.
 - Recovery path is known (`rebase --abort`, reflog hash, or untouched worktree).
+- Push or PR state is observed, not assumed: if you are unsure whether a push, PR creation or comment went through, check `git ls-remote origin <branch>`, `gh pr list --head <branch>` or the PR page before retrying. Never re-push or re-open blindly.
 
 Before finishing:
 

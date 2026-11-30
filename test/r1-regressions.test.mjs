@@ -88,7 +88,7 @@ test('R8 offline mock RPC is labelled and never live ok',()=>{
  const c=JSON.parse(r.stdout).checks.find(c=>c.id==='antigravity.live_rpc');
  assert.equal(c.source,'mock'); assert.notEqual(c.status,'ok'); assert.doesNotMatch(c.detail,/실시간 로더 정상/);
 });
-test('R9 merges require opt in, default checks refs, and offline always wins',t=>{
+test('R9 autoUpdate never merges, default checks refs, and offline always wins',t=>{
  const dir=fixture(t);
  const original=cp.spawnSync; const calls=[];
  cp.spawnSync=(cmd,args)=>{
@@ -97,16 +97,15 @@ test('R9 merges require opt in, default checks refs, and offline always wins',t=
   return {status:0,stdout,stderr:''};
  }; syncBuiltinESMExports();
  try {
- for(const settings of [{LAZYNEON_AUTO_UPDATE:'1',LAZYNEON_OFFLINE:'1'},{LAZYNEON_AUTO_UPDATE:'1',LAZYNEON_NO_UPDATE_CHECK:'1'},{LAZYNEON_AUTO_UPDATE:'1',LAZYNEON_NO_AUTO_UPDATE:'1'}]) {calls.length=0;autoUpdate(root,settings,{write(){}});assert.equal(calls.length,0,JSON.stringify(settings));}
- for(const settings of [{},{LAZYNEON_AUTO_UPDATE:'0'}]) {
+ for(const settings of [{LAZYNEON_AUTO_UPDATE:'1',LAZYNEON_OFFLINE:'1'},{LAZYNEON_AUTO_UPDATE:'1',LAZYNEON_NO_UPDATE_CHECK:'1'},{LAZYNEON_AUTO_UPDATE:'1',LAZYNEON_NO_AUTO_UPDATE:'1'}]) {calls.length=0;autoUpdate(root,settings);assert.equal(calls.length,0,JSON.stringify(settings));}
+ // The legacy LAZYNEON_AUTO_UPDATE=1 opt-in no longer applies anything.
+ for(const settings of [{},{LAZYNEON_AUTO_UPDATE:'0'},{LAZYNEON_AUTO_UPDATE:'1'}]) {
   fs.writeFileSync(path.join(dir,'lazyneon-last-update-check'),'0');
-  calls.length=0;const notice=autoUpdate(root,settings,{write(){}});
+  calls.length=0;const notice=autoUpdate(root,settings);
   assert.match(notice,/LazyNeon update available:/);
   assert.equal(calls.filter(args=>args.includes('fetch')).length,1);
   assert.equal(calls.filter(args=>args.includes('merge')).length,0);
  }
- fs.writeFileSync(path.join(dir,'lazyneon-last-update-check'),'0');
- calls.length=0;autoUpdate(root,{LAZYNEON_AUTO_UPDATE:'1'},{write(){}});assert.equal(calls.filter(args=>args.includes('fetch')).length,1);assert.equal(calls.filter(args=>args.includes('merge')).length,1);
  } finally {cp.spawnSync=original;syncBuiltinESMExports();}
 });
 
