@@ -61,29 +61,29 @@ Saturation is a knowledge-production protocol, not just more searching: the sess
 
 ## Phase 1 — Stand up the team (DEFAULT composition)
 
-- For MASS research ("mass ulw research", "mulw research", "ulw mass research" in any language), scale waves rather than roster: chain `Model: roleModel` `invoke_subagent` waves at the approved in-flight budget line (at most the runtime's parallel ceiling; extra angles queue as sub-waves) from EXPAND leads until convergence, run a dedicated `Model: roleModel` attack wave in Phase 3, and reduce synthesis through parallel `Model: roleModel` lanes into one final `Model: roleModel` reducer under all standard gates.
+- For MASS research, schedule collection and counterevidence searches in successive waves within the approved lane and wave limits. Workers can aggregate sources. The Neon session reviews the evidence and writes the final synthesis.
 - Otherwise launch a parallel wave as the DEFAULT immediately after `brief.md` via parallel flat `invoke_subagent({ TypeName: "self", Role, Model: roleModel, Prompt })` calls in the same turn for axis owners and skeptic evidence-gathering (`flash` = Hydrogen collection), within the `brief.md` budget. Skeptic verdicts and judgment stay in the Neon session (`pro` runs Hydrogen XHigh).
-- Binding rules: one member per axis (ownership, never job title), a roster that fills the budget line, role-based `Model: roleModel` routing (no emergency model fallback), literal user routing words, at least one skeptic lane whose attack the Neon session judges itself, mandatory `## EXPAND` reply tails, and shared state in `$SESSION_DIR` files.
+- Give each collection lane a distinct source territory, its remaining budget and the required `## EXPAND` reply tail. Record the requested and actual tier and journal each return in `$SESSION_DIR`.
 - Full MASS research procedure, worked `invoke_subagent` launch template, roster rules, wave lifecycle table, and member brief contract: [references/wave-composition.md](references/wave-composition.md).
 
 ## Phase 2 — Saturation wave
 
 - Launch the entire first wave in a single turn via parallel flat `invoke_subagent` calls (axis owners plus bounded lanes for unreachable territories; never launch sequentially).
 - Record `예산: <N> 레인 / <M> 웨이브 / 세션 한도 추정 <%>` in `brief.md` first (default 4 lanes/wave, 2 waves; ask the user to exceed; route each lane via `Model: roleModel`, no emergency model fallback; when capped, drop right-hand table columns first while keeping one browsing lane when `Browsing: yes`).
-- Wave safety: never more lanes in flight than the budget line (MASS may raise it up to the runtime ceiling; extra slots become sub-waves); a "done" lane with an empty reply or missing artifact is checked for landed output, then rerun once with half the batch; 429/quota errors back off (≈30 s → 60 s → 120 s) and halve the cap; verify each lane's journal file and artifact exists and is non-empty before reporting. Full rules: [references/wave-composition.md](references/wave-composition.md) (Wave safety).
+- Wave safety: cap in-flight lanes at the approved budget. Check for landed output before retrying an empty lane once with half the batch. For 429s follow the retry and cap rules in `skills/ulw/SKILL.md`. On the third 429 or 0% quota, checkpoint immediately with no further wait or dispatch. Verify the journal and artifacts for each return ([Wave safety](references/wave-composition.md)).
 - Embed a unique role protocol, the `rules/AGENTS.md` worker contract (termination conditions, ≤40-line return, chunked writes), and a `## EXPAND` tail (capped at 5 leads/lane) in every lane prompt.
 - X lanes are 0 in Antigravity (`x_search` does not exist): when `X/social signal: yes`, substitute `site:x.com`/`site:twitter.com`, nitter mirrors, and indexed coverage, and record the substitution in `brief.md`.
 - The browsing column is binding: when `Browsing: yes`, spawn a browsing-lane owner with connected browser tooling (e.g. Playwright MCP) in wave 1 to capture full-page screenshots and rendered text (never fetch-only), or record `browsing: unavailable` and use archive copies.
 - Disambiguate ambiguous entities in wave 1 (canonical name, first-party URL/account, category existence, confidence line) before any later wave prompt treats the entity as a premise.
-- Lane ground rules: recon lanes are read-only (workers never write session/journal files), no recursion or re-orchestration by lanes or members, and explicit lifting of built-in stop-when-answered budgets.
+- Recon lanes return evidence as text. Workers receive the remaining approved time and calls, follow the stated stop conditions, and leave journaling and further dispatch to the lead.
 - Recommended wave-composition table, X/browsing/disambiguation rules, lane ground rules, and full role protocols (codebase, web, browsing, X/social substitution, repo deep-dive): [references/role-protocols.md](references/role-protocols.md).
 
 ## Phase 3 — Expand and debate until convergence
 
 1. Journal every return the instant it lands into `wave-<N>-<kind>-<axis>.md` (digest + verbatim EXPAND markers) and append new sources, quotes, and numbers to `sources-ledger.md` and `observation-manifest.md`.
 2. Deduplicate new markers against `expansion-log.md` across every lead ever seen (including rejected leads).
-3. Batch unchecked leads into parallel `invoke_subagent({ TypeName: "self", Role: "expansion-<territory>", Model: roleModel, Prompt })` calls in the next wave with parent return, territory protocol, lifted budget, and `## EXPAND` tail.
-4. Run debate as dedicated `Model: roleModel` attack waves (`ATTACK: <claim> — EVIDENCE: <what supports it>`) relayed to defense lanes, record verdicts in `debate-log.md` and `claim-graph.md`, and require at least one skeptic pass before any claim enters synthesis as supported.
+3. Batch unchecked leads by territory within the remaining approved waves. Give each collection worker the parent return, remaining time and calls, territory protocol and `## EXPAND` tail.
+4. The Neon session weighs claims against counterevidence, tests assumptions, and records verdicts in `debate-log.md` and `claim-graph.md`. Give each supported claim a skeptic pass before synthesis.
 5. Record each wave in `expansion-log.md` (spawned, markers gained, leads opened/closed, debates settled).
 6. Relay mid-run user steering verbatim in subsequent wave prompts, log it in `expansion-log.md`, and mark in-flight results as pre-steering when they land.
 
@@ -103,7 +103,7 @@ An excursion is a BOUNDED detour off the wave plan: ENTER only on a named trigge
 
 ## Phase 4 — Verify contested claims by running code
 
-- Whenever sources disagree, behavior is undocumented, a claim is performance/compatibility-shaped, or the answer is "it should work", prove or refute it with executed code (directly or via `invoke_subagent` with `TypeName: "self"`, `Role: "verify-<claim-slug>"`, `Model: roleModel`) running a minimal version-pinned script (`uv run --with <deps> python` / `node` / direct compile) and journaling exact code, stdout+stderr, environment, and `CONFIRMED`/`REFUTED`/`PARTIAL` verdict to `verify-<slug>.md`.
+- Whenever sources disagree, behavior is undocumented, a claim is performance/compatibility-shaped, or the answer is "it should work", prove or refute it with executed code (directly or via `invoke_subagent` with `TypeName: "self"`, `Role: "verify-<claim-slug>"`, `Model: roleModel`) running a minimal version-pinned script (`uv run --with <deps> python` / `node` / direct compile) and returning exact code, stdout+stderr and environment. The Neon session evaluates the output and journals its `CONFIRMED`/`REFUTED`/`PARTIAL` verdict in `verify-<slug>.md`.
 - Worked Phase 4 verification lane prompt template: [references/claim-gate.md](references/claim-gate.md).
 
 ## Phase 4b — Lock non-code claims through the claim graph
@@ -135,7 +135,7 @@ English-first retrieval, varied operators (`site:`, `filetype:`, `intitle:`, `"e
 
 ## Failure modes
 
-The full failure-mode table lives in [references/failure-modes.md](references/failure-modes.md). The ones that most often end a run: standing up the wave before the Phase 0 brief exists; stopping after wave 1 (convergence rules only); a supported claim with no skeptic pass; a gate recorded `pass` that never executed; and a final answer while any lane result is still unaccounted for.
+The full failure-mode table lives in [references/failure-modes.md](references/failure-modes.md). The ones that most often end a run: standing up the wave before the Phase 0 brief exists; ending a wave without recording convergence or a stop condition; a supported claim with no skeptic pass; a gate recorded `pass` that never executed; and a final answer while any lane result is still unaccounted for.
 
 `roleModel` is resolved from `skills/ulw/references/model-routing.json`: collection/aggregation uses Hydrogen `flash`. Skeptic, judgment, security and final approval need Neon at the required thinking tier, and no subagent tier reaches Neon (`pro` is observed as Hydrogen XHigh: antigravity-cli #1824, #1710), so the Neon session does them itself instead of delegating. This also applies to browser lanes (including `browser`); inherit is allowed only after verifying the required family and tier.
 
