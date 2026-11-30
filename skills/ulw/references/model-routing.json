@@ -128,15 +128,16 @@
 			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Neon plans/verifies; Hydrogen execution workers only, never a gate. Gemini app, 13 hard synthetic tasks: executing a Neon plan 13/13 (one grader false positive excluded), Hydrogen alone 11/13. Not for OCR of vertical text (added digits).",
 			"recommended_level": "high"
 		},
-		"pixel_art_exact": {
-			"model": "gemini-4-hydrogen-high",
-			"note": "[앱 실측 2026-11-30; 호스트 미측정] Exact-rule pixel art. Hydrogen passed 24/24, Neon 23/24 (brick seam), Carbon 22/24 (brick seam and fruit-bowl colour). A one-case gap on 24 cases is weak evidence.",
+		"pixel_art": {
+			"model": "gemini-4-neon-high",
+			"note": "[앱 실측 2026-11-30 1·2차; 호스트 미측정] Pixel-art drawing and image conversion. Round 2 quality (6 large cases, blind pairwise by two judges plus automatic quality): Neon 81.5, Carbon 76.9, Hydrogen 56.9; pairwise wins Neon 13-11 Carbon, Neon 21-3 Hydrogen. Judges agreed on 66% of comparisons (kappa 0.35). Round 1 rules (24 cases): Hydrogen 24/24, Neon 23/24, Carbon 22/24; conversion SSIM 0.921 for Neon, 0.866 for Hydrogen and 0.849 for Carbon. Hydrogen is not routed: its one-case rule lead is weak, every model passed all round-2 hard checks, and blind judges preferred it in 19% of comparisons.",
 			"recommended_level": "high"
 		},
-		"pixel_art_conversion": {
-			"model": "gemini-4-neon-high",
-			"note": "[앱 실측 2026-11-30; 호스트 미측정] Across five photo conversions, mean SSIM was 0.921 for Neon, 0.866 for Hydrogen and 0.849 for Carbon.",
-			"recommended_level": "high"
+		"pixel_art_kit": {
+			"model": "gemini-4-carbon-medium",
+			"fallback": "gemini-4-neon-high",
+			"note": "[앱 실측 2026-11-30 2차; 호스트 미측정] Long multi-step pixel-art set: shared palette, tileset, animation and a composed scene. On the one game-kit case Carbon scored 99.5 and Neon 87.2; both judges chose Carbon in every comparison. Carbon reported 24.7 minutes and Neon 7.5. One case is weak evidence. Medium, like every Carbon entry here (hallucination rate medium 4.2% vs high 11.4%); the app ran its default thinking level. No subagent tier runs Carbon: switch the session model to Carbon, otherwise Neon proceeds in session.",
+			"recommended_level": "medium"
 		}
 	},
 	"modes": {
@@ -517,9 +518,9 @@
 				]
 			}
 		},
-		"pixel_art_exact": {
-			"description": "Draw pixel art with exact seams, sprite frames, palette or canvas limits",
-			"role": "pixel_art_exact",
+		"pixel_art": {
+			"description": "Draw pixel art: icons, sprites, tiles, backgrounds or animation frames",
+			"role": "pixel_art",
 			"signals": {
 				"keywords": [
 					"pixel art",
@@ -549,7 +550,7 @@
 		},
 		"pixel_art_conversion": {
 			"description": "Convert a source photo or illustration into pixel art",
-			"role": "pixel_art_conversion",
+			"role": "pixel_art",
 			"signals": {
 				"keywords": [
 					"photo",
@@ -583,6 +584,50 @@
 					"픽셀 아트",
 					"픽셀화"
 				]
+			}
+		},
+		"pixel_art_kit": {
+			"description": "Make a long multi-step pixel-art set: a kit name, or at least three of shared palette, tileset, animation and composed scene",
+			"role": "pixel_art_kit",
+			"signals": {
+				"keywords": [
+					"game kit",
+					"game kits",
+					"game asset kit",
+					"게임 키트",
+					"게임 에셋 키트"
+				],
+				"patterns": [],
+				"component_groups": [
+					[
+						"palette",
+						"palettes",
+						"팔레트"
+					],
+					[
+						"tile",
+						"tiles",
+						"tileset",
+						"tilesets",
+						"tile set",
+						"타일"
+					],
+					[
+						"animation",
+						"animations",
+						"animated",
+						"frames",
+						"walk cycle",
+						"애니메이션",
+						"프레임"
+					],
+					[
+						"scene",
+						"scenes",
+						"장면"
+					]
+				],
+				"min_component_groups": 3
 			}
 		}
 	},

@@ -82,25 +82,33 @@ function pixelConversion(text, sources, targets) {
 	});
 }
 
+const PIXEL_ART_KINDS = ["pixel_art", "pixel_art_conversion", "pixel_art_kit"];
+
 function scoreKinds(prompt, taskKinds, roles) {
 	const lower = prompt.toLowerCase();
 	const scores = {};
 	for (const [kind, def] of Object.entries(taskKinds)) {
 		const keywords = def.signals.keywords.filter(kw => hasSignal(lower, kw));
 		const patterns = def.signals.patterns.filter(pat => hasSignal(lower, pat));
+		const groups = (def.signals.component_groups ?? []).filter(group => group.some(term => hasSignal(lower, term))).length;
+		scores[kind] = 2 * keywords.length + patterns.length + groups;
 		// A conversion needs both a source image and a pixel-art destination.
-		scores[kind] = kind === "pixel_art_conversion" && !pixelConversion(lower, keywords, patterns)
-			? 0 : 2 * keywords.length + patterns.length;
+		if (kind === "pixel_art_conversion" && !pixelConversion(lower, keywords, patterns)) scores[kind] = 0;
+		// A kit needs a kit name or enough of its parts (palette, tiles, animation, scene).
+		if (!keywords.length && groups < (def.signals.min_component_groups ?? 0)) scores[kind] = 0;
 	}
-	if (scores.pixel_art_conversion) scores.pixel_art_exact = 0;
+	// Kit parts count only in a pixel-art request.
+	if (!scores.pixel_art && !scores.pixel_art_conversion) scores.pixel_art_kit = 0;
+	if (scores.pixel_art_kit) scores.pixel_art = scores.pixel_art_conversion = 0;
+	if (scores.pixel_art_conversion) scores.pixel_art = 0;
 	// In "review a sprite sheet", the sheet is an input to the gate.
-	if (scores.pixel_art_exact && !scores.implementation && !/\b(?:draw|make|generate)\b|그려|그리|제작/i.test(lower)) {
+	if (scores.pixel_art && !scores.implementation && !/\b(?:draw|make|generate)\b|그려|그리|제작/i.test(lower)) {
 		const existingTask = scores.mechanical || scores.count_extract || scores.media_transcribe ||
 			Object.keys(taskKinds).some(k => scores[k] && isGate(roles, taskKinds[k].role));
-		if (existingTask) scores.pixel_art_exact = 0;
+		if (existingTask) scores.pixel_art = 0;
 	}
 	// Specific art work replaces generic "create" or "convert" execution steps.
-	if (scores.pixel_art_exact || scores.pixel_art_conversion) {
+	if (PIXEL_ART_KINDS.some(k => scores[k])) {
 		scores.implementation = 0;
 		scores.mechanical = 0;
 	}
@@ -188,6 +196,8 @@ export function isGate(roles, roleName) {
 // No subagent tier reaches Neon on this host (`pro` runs Hydrogen XHigh, antigravity-cli #1824/#1710), so a Neon-only
 // step in a non-Neon session can only be fixed by the user switching the session model.
 export const SWITCH_TO_NEON = "switch the model picker to Gemini 4 Neon (모델 선택기에서 Gemini 4 Neon 선택, Orchestrator 아님)";
+// No subagent tier runs Carbon either: a Carbon role runs only in a Carbon session the user picked.
+const CARBON = "gemini-4-carbon";
 export function getAction(model, roles, roleName, mode, subagentTiers = {}, sessionModel = null) {
  const actual = sessionModel ?? "unknown";
  const required = roles[roleName]?.model ?? model;
@@ -201,6 +211,7 @@ export function getAction(model, roles, roleName, mode, subagentTiers = {}, sess
   }
   return `proceed in session${suffix}`;
  }
+ if (modelFamily(actual) === CARBON && modelFamily(required) === CARBON) return `proceed in session${suffix}`;
  const neon = modelFamily(required) === 'gemini-4-neon' ? required : roles.default.model;
  const available = Object.values(subagentTiers).includes(modelFamily(neon));
  return (available ? `delegate: invoke_subagent ${neon}` : `refuse: needs ${neon}; ${SWITCH_TO_NEON}`) + suffix;
@@ -343,6 +354,11 @@ export function classifyTask(prompt, hostPayload = {}) {
     role[field]='gemini-4-neon-high';
     role.note='[미측정] Protected materials: Neon workers; Hydrogen family excluded.';
    }
+   // A Carbon role is session-only, and protected work needs a direct Neon session.
+   if(modelFamily(role.model)===CARBON) {
+    role.model='gemini-4-neon-high';
+    role.note='[미측정] Protected materials: direct Neon session; Carbon excluded.';
+   }
   }
  }
  const tokenCounts=[...prompt.matchAll(/(\d[\d,_]*(?:\.\d+)?)\s*([kKmM]?)\s*(?:tokens?\b|토큰)/gi)].map(m=>Number(m[1].replace(/[,_]/g,''))*({k:1000,m:1000000}[m[2].toLowerCase()]??1));
@@ -350,11 +366,9 @@ export function classifyTask(prompt, hostPayload = {}) {
  const longContext=(scores.long_context??0)>0||tokenCounts.some(n=>n>=250000)||shorthand;
  const reading=kind==='general'&&/요약|설명|읽기|summari[sz]e|explain|\bread\b/i.test(prompt);
  const docTypo=/오타|typo/i.test(prompt)&&/\.md\b/i.test(prompt)&&!/[4-9]\s*개|\d{2,}\s*(?:개|files)/i.test(prompt)&&([...prompt.matchAll(/\.md\b/gi)].length<=3);
- // Exact-rule drawing needs a Hydrogen worker even for one asset. Conversion
- // batches stay in the Neon session because its workers would run Hydrogen.
- let size = classifySize(prompt, modes);
- if (longContext || reading || docTypo || scores.pixel_art_conversion) size = "single";
- else if (scores.pixel_art_exact && !hydrogenExcluded && kind !== "count_extract") size = "subagents";
+ // Pixel art stays in the session: subagent workers would run Hydrogen, which lost
+ // the blind quality comparison (see pixel_art in model-routing.json).
+ const size = longContext || reading || docTypo || PIXEL_ART_KINDS.some(k => scores[k]) ? "single" : classifySize(prompt, modes);
 	const mode = size === "subagents" && !hydrogenExcluded ? "subagents" : "single";
 
 	const kindDef = task_kinds[kind];
@@ -371,9 +385,9 @@ export function classifyTask(prompt, hostPayload = {}) {
 	const gateRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && isGate(roles, task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const gateSteps = gateRoles.map(role => ({ role, model: roles[role].model, action: act(roles[role].model, role, "single") }));
 	const unverifiedSensitive = hydrogenExcluded && !sessionModel ? "[미확인] 세션 모델 미보고: 민감 작업은 Orchestrator가 아닌 Gemini 4 Neon 단독 세션에서만 한다" : null;
-	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
+	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model && modelFamily(m) !== CARBON ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
 	const workerModel = mode === "subagents" ? (isGate(roles, roleName) ? model : roles.parallel_workers.model) : null;
-	const executionRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && ["implementation", "long_execution", "script_first", "mechanical", "pixel_art_exact", "pixel_art_conversion"].includes(task_kinds[k].role)).map(k => task_kinds[k].role))];
+	const executionRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && ["implementation", "long_execution", "script_first", "mechanical", "pixel_art", "pixel_art_kit"].includes(task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const steps = gateSteps.length ? [
 		...gateSteps.filter(step => step.role === "plan"),
 		...executionRoles.map(role => ({ role, model: longContext ? roles.long_context.model : mode === "subagents" ? roles.parallel_workers.model : roles[role].model, action: act(longContext ? roles.long_context.model : roles[role].model, longContext ? "long_context" : role, mode) })),

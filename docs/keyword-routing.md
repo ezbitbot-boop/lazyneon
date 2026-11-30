@@ -39,8 +39,9 @@
 | "frontend", "ui-ux", "design system" | `$frontend` | Senior designer-grade UI/UX design systems & motion rules |
 | "visual-qa", "pixel diff", "ui check", "시각적 검증" | `$visual-qa` | Multimodal UI verification & CJK precision review |
 | "image-prompt", "공냥 프롬프트", "이미지 프롬프트" | `$image-prompt` | Image generation prompt compiler & playbook |
-| "도트", "픽셀아트", "타일", "스프라이트", "pixel art", "seamless tile", "sprite sheet", "tileset" | `pixel_art_exact` → Hydrogen | Draw seamless tiles or sprite frames, or meet a fixed palette or canvas size. |
-| "사진을 도트로", "일러스트를 픽셀아트로", "photo to pixel art", "illustration into pixel art" | `pixel_art_conversion` → Neon | Convert an existing image while preserving its structure. See the [24-case benchmark](model-routing.md#pixel-art-app-measurements-2026-11-30). |
+| "도트", "픽셀아트", "타일", "스프라이트", "pixel art", "seamless tile", "sprite sheet", "tileset" | `pixel_art` → Neon | Draw icons, sprites, tiles, backgrounds or animation frames in the session. |
+| "사진을 도트로", "일러스트를 픽셀아트로", "photo to pixel art", "illustration into pixel art" | `pixel_art_conversion` → Neon | Convert an existing image while preserving its structure. |
+| A pixel-art keyword plus "게임 키트"/"game kit", or plus three of 팔레트/palette, 타일/tiles, 애니메이션·프레임/animation, 장면/scene | `pixel_art_kit` → Carbon (Neon fallback) | Long multi-step set: shared palette, tileset, animation and a composed scene. Pick Carbon as the session model; Neon proceeds otherwise. See the [two-round benchmark](model-routing.md#pixel-art-app-measurements-2026-11-30). |
 | "logo design", "로고 디자인", "로고 제작", "logo-design" | `$logo-design` | Professional SVG logo & brand identity design |
 | "material-first", "AI 티 안나게", "DDD 워크플로우", "재료 선제작", "3문서 분리" | `docs/material-first-design.md` | Universal Material-First Design Orchestration across Web, HTML/PDF Reports, Diagrams, Images & Logos |
 | "doctor", "플러그인 진단", "plugin doctor" | `node scripts/doctor.mjs` | Plugin environment & consistency diagnostics (read-only) |

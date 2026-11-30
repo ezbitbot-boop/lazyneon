@@ -110,16 +110,17 @@ for (const prompt of [
 	"벽돌 타일을 이음새 없이 만들어줘",
 	"Create a seamless brick tile for a tileset",
 	"Draw a 16×16 pixel art icon using four colours",
+	"기사 걷기 애니메이션 8프레임 64×64 도트로 그려줘",
+	"Draw 5 sprite sheets across 3 files in parallel",
 ]) {
-	test(`exact-rule pixel art uses a Hydrogen worker: ${prompt}`, () => {
+	test(`pixel-art drawing stays in the Neon session: ${prompt}`, () => {
 		const r = classify(prompt);
 		assertSchema(r, prompt);
-		assert.equal(r.kind, "pixel_art_exact");
-		assert.equal(r.model, "gemini-4-hydrogen-high");
-		assert.equal(r.worker_model, r.model);
-		assert.match(r.steps[0].action, /delegate via invoke_subagent/);
-		assert.equal(r.steps[1].role, "worker_verification");
-		assert.equal(r.steps[1].model, "gemini-4-neon-high");
+		assert.equal(r.kind, "pixel_art");
+		assert.equal(r.model, "gemini-4-neon-high");
+		assert.equal(r.mode, "single");
+		assert.equal(r.worker_model, null);
+		assert.deepEqual(r.steps.map(s => [s.role, s.model, s.action]), [["pixel_art", "gemini-4-neon-high", "proceed in session"]]);
 	});
 }
 
@@ -139,36 +140,88 @@ for (const prompt of [
 		assert.equal(r.kind, "pixel_art_conversion");
 		assert.equal(r.model, "gemini-4-neon-high");
 		assert.equal(r.worker_model, null);
-		assert.equal(r.steps[0].action, "proceed in session");
-		assert.equal(r.steps[0].model, r.model);
+		assert.deepEqual(r.steps.map(s => [s.role, s.model, s.action]), [["pixel_art", "gemini-4-neon-high", "proceed in session"]]);
 	});
 }
+
+for (const prompt of [
+	"도트 게임 키트 만들어줘",
+	"도트 게임 키트: 공유 팔레트 + 연결 타일셋 9종 + 8프레임 캐릭터 + 조합 장면",
+	"Make a pixel art game kit: shared palette, 9 connected tiles, an 8-frame walk cycle and a composed scene",
+	"Draw pixel art with one palette, a tileset and animation frames",
+]) {
+	test(`long multi-step pixel-art sets recommend Carbon: ${prompt}`, () => {
+		const r = classify(prompt);
+		assertSchema(r, prompt);
+		assert.equal(r.kind, "pixel_art_kit");
+		assert.equal(r.model, "gemini-4-carbon-medium");
+		assert.equal(r.fallback, "gemini-4-neon-high");
+		assert.equal(r.mode, "single");
+		assert.equal(r.worker_model, null);
+		assert.deepEqual(r.steps.map(s => [s.role, s.model, s.action]), [["pixel_art_kit", "gemini-4-carbon-medium", "proceed in session"]]);
+		assert.match(r.session_notice, /required=gemini-4-carbon-medium/);
+	});
+}
+
+test("pixel-art parts below the kit threshold stay on Neon", () => {
+	for (const prompt of ["도트 타일셋과 팔레트를 만들어줘", "Draw a pixel art scene with an animated sprite", "Implement a tile renderer with palette animation for each scene"]) {
+		assert.notEqual(classify(prompt).kind, "pixel_art_kit", prompt);
+	}
+	assert.equal(classify("Implement a tile renderer with palette animation for each scene").kind, "implementation");
+});
+
+test("pixel-art kits run in a Carbon session and fall back to Neon", async () => {
+	const { classifyTask } = await import("../scripts/classify-task.mjs");
+	const prompt = "Make a pixel art game kit: palette, tileset, animation and scene";
+	const carbon = classifyTask(prompt, { modelName: "gemini-4-carbon-medium" });
+	assert.equal(carbon.action, "proceed in session");
+	assert.equal(carbon.session_notice, null);
+	assert.equal(classifyTask(prompt, { modelName: "gemini-4-carbon-high" }).action, "proceed in session");
+	const neon = classifyTask(prompt, { modelName: "gemini-4-neon-high" });
+	assert.equal(neon.action, "proceed in session");
+	assert.match(neon.session_notice, /필요 gemini-4-carbon-medium/);
+	assert.match(classifyTask(prompt, { modelName: "gemini-4-hydrogen-high" }).action, /^refuse: needs gemini-4-neon-high/);
+	// A Carbon session still refuses Neon gates.
+	assert.match(classifyTask("Create a sprite sheet, then run final review", { modelName: "gemini-4-carbon-high" }).action, /^refuse: needs gemini-4-neon-high/);
+});
 
 test("pixel art keywords keep unrelated edits and conversions on their usual routes", () => {
 	assert.equal(classify("버튼 스타일 수정해줘").kind, "implementation");
 	assert.equal(classify("Convert a photo to PNG").kind, "mechanical");
 	assert.equal(classify("Convert pixel art to a photo").kind, "mechanical");
 	assert.equal(classify("Rename the sprite sheets").kind, "mechanical");
-	assert.equal(classify("Create a pixel art illustration of a pear").kind, "pixel_art_exact");
+	assert.equal(classify("Create a pixel art illustration of a pear").kind, "pixel_art");
 	assert.equal(classify("Review a sprite sheet").kind, "judgment");
 });
 
 test("pixel art keeps Neon gates and protected-material exclusions", () => {
 	const gated = classify("Create a sprite sheet, then run final review");
-	assert.deepEqual(gated.steps.map(s => s.role), ["pixel_art_exact", "worker_verification", "final_review", "verdict_review"]);
-	const protectedTask = classify("Review a sprite sheet for personal data");
-	assert.equal(protectedTask.delegation, "forbidden");
-	assert.ok(protectedTask.steps.every(s => s.model === "gemini-4-neon-high"));
-	assert.equal(protectedTask.worker_model, null);
+	assert.deepEqual(gated.steps.map(s => s.role), ["pixel_art", "final_review", "verdict_review"]);
+	const kit = classify("Make a pixel art game kit, then run final review");
+	assert.deepEqual(kit.steps.map(s => [s.role, s.model]), [["pixel_art_kit", "gemini-4-carbon-medium"], ["final_review", "gemini-4-neon-high"], ["verdict_review", "gemini-4-neon-high"]]);
+	for (const prompt of ["Review a sprite sheet for personal data", "Make a pixel art game kit from the customer list with personal data"]) {
+		const protectedTask = classify(prompt);
+		assert.equal(protectedTask.delegation, "forbidden", prompt);
+		assert.ok(protectedTask.steps.every(s => s.model === "gemini-4-neon-high"), prompt);
+		assert.equal(protectedTask.worker_model, null, prompt);
+	}
 });
 
-test("pixel art routing notes agree with the app measurement table", () => {
+test("pixel art routing notes agree with both app measurement tables", () => {
 	const doc = fs.readFileSync(path.join(ROOT, "docs", "model-routing.md"), "utf8");
+	const { pixel_art: art, pixel_art_kit: kit } = ROUTING.roles;
 	for (const [model, passed, ssim] of [["Hydrogen", "24/24", "0.866"], ["Neon", "23/24", "0.921"], ["Carbon", "22/24", "0.849"]]) {
-		assert.ok(doc.includes(`| ${model} | ${passed} | ${ssim} |`));
-		assert.ok(ROUTING.roles.pixel_art_exact.note.includes(passed));
-		assert.ok(ROUTING.roles.pixel_art_conversion.note.includes(`${ssim} for ${model}`));
+		assert.ok(doc.includes(`| ${model} | ${passed} | ${ssim} |`), model);
+		assert.ok(art.note.includes(`${model} ${passed}`), model);
+		assert.ok(art.note.includes(`${ssim} for ${model}`), model);
 	}
+	for (const [model, overall, blind] of [["Neon", "81.5", "67.7%"], ["Carbon", "76.9", "58.4%"], ["Hydrogen", "56.9", "18.8%"]]) {
+		assert.ok(doc.includes(`| ${model} | ${overall} | ${blind} |`), model);
+		assert.ok(art.note.includes(`${model} ${overall}`), model);
+	}
+	assert.ok(doc.includes("| q6 game kit (long, multi-step) | 87.2 | 99.5 | 61.3 | 80% |"));
+	assert.ok(kit.note.includes("Carbon scored 99.5 and Neon 87.2"));
+	assert.ok(art.note.includes("kappa 0.35") && doc.includes("κ = 0.35"));
 });
 
 for (const [prompt, kind] of [

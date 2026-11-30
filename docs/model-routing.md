@@ -8,7 +8,44 @@
 
 ## Pixel-art app measurements 2026-11-30
 
-The three routable models ran the same 24 synthetic cases in Task mode, four cases per batch. The pass count includes all six icons, eight sprites, five tiles and five conversions. Mean structural similarity (SSIM) covers only the five conversions and compares each output with the downscaled source.
+Two rounds ran in the Gemini app (Task mode) on synthetic inputs, once per case. Round 1 checks whether the rules were met. Round 2 compares visual quality on larger work and replaces the round-1 routing.
+
+### Routing from both rounds
+
+| Task | Kind | Model | Main evidence |
+|---|---|---|---|
+| Drawing icons, sprites, tiles, backgrounds or animation frames | `pixel_art` | Neon high | Round 2 overall: Neon 81.5, Carbon 76.9, Hydrogen 56.9 |
+| Converting a photo or illustration to pixel art | `pixel_art_conversion` | Neon high | Round 1 mean SSIM: Neon 0.921; round 2: Neon ahead of Carbon on the harbour photo, tied on the portrait |
+| A long multi-step set: shared palette, tileset, animation and a composed scene | `pixel_art_kit` | Carbon medium, Neon high fallback | Round 2 game kit: Carbon 99.5, Neon 87.2; both judges chose Carbon in every comparison |
+
+Hydrogen is not routed for pixel art, including work where only exact rules matter. Its rule lead is one round-1 case (24/24 against Neon's 23/24), which is weak evidence. In round 2 every model passed every hard check, and automatic quality was level (95.0 for Hydrogen, 95.2 for Neon), so rule compliance no longer separates the models. Blind judges preferred Hydrogen in 18.8% of comparisons, and Neon beat it in 21 of 24 direct comparisons. Hydrogen's only advantage was speed: 16.1 self-reported minutes against Neon's 33.8. A scripted check can catch a missed seam or palette limit; it cannot fix weaker artwork.
+
+The classifier keeps all pixel-art kinds in the session, so batches do not fan out to Hydrogen workers. A kit needs a kit name ("game kit", "게임 키트") or at least three of palette, tiles, animation and scene in a pixel-art request. No subagent tier runs Carbon. A kit proceeds in a Carbon session the user picked; in a Neon session it proceeds on Neon with a notice that Carbon is recommended. Carbon took 24.7 self-reported minutes on the game kit against Neon's 7.5, so switch only for kits. The kit role uses Carbon medium, like the `long_context` fallback, because Carbon high has the higher hallucination rate (11.4% against 4.2%); the app ran its default thinking level, so the host tier is unmeasured. The protected-material rule moves every step, kits included, to a direct Neon session.
+
+### Round 2: quality (6 large cases)
+
+Case score is half the blind pairwise win rate and half automatic quality; a failed hard check sets automatic quality to 0. Two judges, Claude Opus 5.5 and GPT-6.2 Astra, compared anonymous pairs in both A/B orders. The tables list the three routable models; two reference entries outside the routing (Sol and Sol+super) ran the same cases and are left out.
+
+| Model | Overall | Blind win rate | Automatic quality | Hard checks | Self-reported minutes |
+|---|---|---|---|---|---|
+| Neon | 81.5 | 67.7% | 95.2 | 6/6 | 33.8 |
+| Carbon | 76.9 | 58.4% | 95.4 | 6/6 | 91.8 |
+| Hydrogen | 56.9 | 18.8% | 95.0 | 6/6 | 16.1 |
+
+| Case | Neon | Carbon | Hydrogen | Judge agreement |
+|---|---|---|---|---|
+| q1 harbour photo to 128×128 | 76.3 | 56.0 | 48.0 | 85% |
+| q2 seamless background 256×144 | 78.1 | 84.4 | 50.0 | 50% |
+| q3 item set 4×96×96 | 90.8 | 79.8 | 48.5 | 75% |
+| q4 portrait photo to 96×96 | 83.1 | 83.2 | 58.3 | 60% |
+| q5 knight walk, 8 frames 64×64 | 73.2 | 58.2 | 75.1 | 45% |
+| q6 game kit (long, multi-step) | 87.2 | 99.5 | 61.3 | 80% |
+
+Confidence is moderate. The judges agreed on 66% of 120 comparisons (Cohen's κ = 0.35), and each case ran once. In direct comparisons Neon beat Carbon only 13 to 11, so Neon is the default because its quality is at least level and it was 2.7 times faster (33.8 against 91.8 self-reported minutes). Carbon's game-kit win is the strongest single result: both judges agreed on it in every comparison, and the case had 80% judge agreement. It is still one case. Carbon also led q2, but there the judges agreed only half the time. Hydrogen led q5 only because one judge preferred it in every comparison and the other in 12%; agreement on that case was 45% (κ −0.04), so it is no evidence. The losing margin for Hydrogen is consistent across both judges and five of six cases. Host thinking tiers remain unmeasured.
+
+### Round 1: rules (24 cases)
+
+The three routable models ran the same 24 synthetic cases, four cases per batch. The pass count includes all six icons, eight sprites, five tiles and five conversions. Mean structural similarity (SSIM) covers only the five conversions and compares each output with the downscaled source.
 
 | Model | Cases passed | Mean photo SSIM | Failed checks |
 |---|---|---|---|
@@ -16,11 +53,9 @@ The three routable models ran the same 24 synthetic cases in Task mode, four cas
 | Neon | 23/24 | 0.921 | Brick tile seams on both axes |
 | Carbon | 22/24 | 0.849 | Brick tile seam on the y-axis and fruit-bowl colour fidelity |
 
-Prefer Hydrogen for seamless tiles, sprite sheets and drawings with fixed palette or canvas limits. Prefer Neon when converting an existing photo or illustration to pixel art, including conversions with size or colour limits. Carbon had the fewest passes and the lowest mean photo SSIM. A one-case gap on 24 cases is weak evidence. Host thinking tiers remain unmeasured.
+Round 1 alone had favoured Hydrogen for exact-rule drawing. Round 2 replaces that choice for the reasons above.
 
-For exact-rule drawing, the classifier schedules a Hydrogen worker and a Neon verification step even for one asset. Conversion batches run in the Neon session. The existing protected-material rule keeps all steps in a direct Neon session.
-
-Source files are the November 30 benchmark summary (`pixelart-7models-1130.md`), the checks in `pixelart-bench/scorer.py` and the per-case results in `runs/<model>/score.json`.
+Sources: round 1 is the November 30 benchmark summary (`pixelart-7models-1130.md`), the checks in `pixelart-bench/scorer.py` and the per-case results in `runs/<model>/score.json`. Round 2 is `pixelart-round2/ranking.md` and `ranking.json`, built by `pixelart-bench/round2/score_round2.py` and `judge_round2.py`.
 
 ## Gemini app measurements 2026-11-27..29
 
@@ -160,7 +195,7 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 
 세션 모델 해석은 `scripts/session-model.mjs` 하나를 공유한다. 우선순위는 비어 있지 않은 문자열인 payload의 `modelName` → `model_name` → `sessionModel` → `session_model` → `model` → `session.modelName` → `session.model`, 이어서 `ANTIGRAVITY_MODEL_NAME` → `ANTIGRAVITY_MODEL` → `unknown`이다. 분류 CLI는 payload를 받지 않으므로 환경변수 순서부터 적용한다. 공백 문자열은 건너뛰며 `GEMINI_MODEL`은 호스트 세션 보고값이 아니므로 사용하지 않는다. SessionStart가 주입한 `플러그인 경로:`를 명령의 설치 경로로 사용한다.
 
-`/ulw` runs `node "<플러그인 경로>/scripts/classify-task.mjs" "<task description>"` at the start of every task (before writing `.lazyneon/ulw-scope.md`) and follows its JSON output. The classifier reads `task_kinds` from `skills/ulw/references/model-routing.json`; worker tiers are derived from `subagent_tiers`; only Neon is accepted as the orchestrator family. `ANTIGRAVITY_MODEL_NAME`/`ANTIGRAVITY_MODEL` can supply the host session model; Neon-only work in an Argon/Carbon/Hydrogen session refuses with "switch the model picker to Gemini 4 Neon", because no subagent tier reaches Neon (see `pro` below). Gate tasks run in the host-reported Neon session when its tier meets the requirement: classification records `pending` / `in_session`, never a passed verdict. The session must perform the review and retain evidence. Neon high satisfies the baseline; an evidenced promotion alone produces `xhigh 권장, high로 진행`; unknown levels proceed with a `[미확인]` notice. Protected tasks (`hydrogen_excluded`) also report `delegation: "forbidden"`: they never fan out and refuse non-Neon or Orchestrator sessions. SessionStart persists its report in `.lazyneon/session-model.json`; the shared resolver prefers direct host payload/environment, then workspace state (24-hour limit, matching session ID when supplied). A new SessionStart replaces old state even when unknown. CLI accepts a JSON host payload on stdin alongside the prompt argument. Delegation remains pending and requires real execution evidence.
+`/ulw` runs `node "<플러그인 경로>/scripts/classify-task.mjs" "<task description>"` at the start of every task (before writing `.lazyneon/ulw-scope.md`) and follows its JSON output. The classifier reads `task_kinds` from `skills/ulw/references/model-routing.json`; worker tiers are derived from `subagent_tiers`; only Neon is accepted as the orchestrator family. `ANTIGRAVITY_MODEL_NAME`/`ANTIGRAVITY_MODEL` can supply the host session model; Neon-only work in an Argon/Carbon/Hydrogen session refuses with "switch the model picker to Gemini 4 Neon", because no subagent tier reaches Neon (see `pro` below). The one exception is a Carbon role (`pixel_art_kit`), which proceeds in a Carbon session because no subagent tier reaches Carbon either. Gate tasks run in the host-reported Neon session when its tier meets the requirement: classification records `pending` / `in_session`, never a passed verdict. The session must perform the review and retain evidence. Neon high satisfies the baseline; an evidenced promotion alone produces `xhigh 권장, high로 진행`; unknown levels proceed with a `[미확인]` notice. Protected tasks (`hydrogen_excluded`) also report `delegation: "forbidden"`: they never fan out and refuse non-Neon or Orchestrator sessions. SessionStart persists its report in `.lazyneon/session-model.json`; the shared resolver prefers direct host payload/environment, then workspace state (24-hour limit, matching session ID when supplied). A new SessionStart replaces old state even when unknown. CLI accepts a JSON host payload on stdin alongside the prompt argument. Delegation remains pending and requires real execution evidence.
 
 | Task kind | Role | Model | Fallback |
 |---|---|---|---|
@@ -169,8 +204,9 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 | `forensic_verdict` | `forensic_verdict` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `count_extract` | `script_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `media_transcribe` | `tool_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
-| `pixel_art_exact` | `pixel_art_exact` | `gemini-4-hydrogen-high` | `-` |
-| `pixel_art_conversion` | `pixel_art_conversion` | `gemini-4-neon-high` | `-` |
+| `pixel_art` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_conversion` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_kit` | `pixel_art_kit` | `gemini-4-carbon-medium` | `gemini-4-neon-high` |
 | `mechanical` | `mechanical` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `plan` | `plan` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `judgment` | `verdict_review` | `gemini-4-neon-high` | `gemini-4-neon-high` |
