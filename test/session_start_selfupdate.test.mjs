@@ -281,6 +281,13 @@ test('update CLI previews without changes, then applies only the reviewed origin
   const applied=run('--to',reviewed); assert.equal(applied.status,0,applied.stderr);
   assert.equal(head(clone),reviewed);
 
+  // The same commit again, or an older one already in HEAD, reports that nothing changed.
+  const same=run('--to',reviewed); assert.equal(same.status,0,same.stderr);
+  assert.match(same.stdout,/already at .*nothing changed/); assert.doesNotMatch(same.stdout,/updated/);
+  const older=run('--to',before); assert.equal(older.status,0,older.stderr);
+  assert.match(older.stdout,/already past .*nothing changed/); assert.doesNotMatch(older.stdout+older.stderr,/local commits differ|updated/);
+  assert.equal(head(clone),reviewed);
+
   // A commit that is not on origin/main is refused.
   // write-tree avoids `HEAD^{tree}`: cmd.exe (execSync on Windows) eats the caret.
   const tree=exec('git write-tree',clone).toString().trim();
@@ -292,6 +299,11 @@ test('update CLI previews without changes, then applies only the reviewed origin
   fs.writeFileSync(path.join(clone,'local.txt'),'local');exec('git add local.txt',clone);exec('git commit -m local',clone);
   const local=head(clone);
   const diverged=run('--to',head(work)); assert.notEqual(diverged.status,0); assert.match(diverged.stderr,/local commits differ/);
+  assert.equal(head(clone),local);
+
+  // The preview of a diverged checkout explains why instead of printing an apply command that must fail.
+  const divergedPreview=run(); assert.equal(divergedPreview.status,0,divergedPreview.stderr);
+  assert.match(divergedPreview.stdout,/Cannot apply: local commits differ/); assert.doesNotMatch(divergedPreview.stdout,/--to /);
   assert.equal(head(clone),local);
  } finally {fs.rmSync(tmp,{recursive:true,force:true});}
 });

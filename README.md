@@ -138,7 +138,7 @@ notepad "$cfg\local.json"
 | `[DESTRUCTIVE GUARD] BLOCKED` | 드라이브 루트·홈 폴더·작업 폴더 밖을 통째로 지우는 명령 | 끌 수 없다. 꼭 지워야 하면 Finder/탐색기에서 직접 지우거나, 작업 폴더 안의 대상을 이름으로 지정하게 한다 |
 | 답이 끝난 뒤 "[SELF-CHECK]"로 한두 번 더 확인함, 쿼터가 빨리 줄어듦 | 자기 점검 (아래 "자기 점검의 추가 턴과 비용") | `selfCheck`를 `false`로 |
 | 인터넷 없는 PC, 또는 사건 PC에서 외부 접속을 전혀 원하지 않음 | 업데이트 확인(GitHub)·웹 조회 스킬 | `offline`을 `true`로 |
-| 매번 업데이트 안내가 거슬림 | 하루 한 번 업데이트 확인 | `updateCheck`를 `false`로. 업데이트는 `node bin/lazyneon update`로 직접 한다 |
+| 매번 업데이트 안내가 거슬림 | 하루 한 번 업데이트 확인 | `updateCheck`를 `false`로. 업데이트는 직접 한다: `node bin/lazyneon update`는 미리보기만 하고, 출력된 커밋을 검토한 뒤 `node bin/lazyneon update --to <SHA>`로 적용한다 |
 | "switch the model picker to Gemini 4 Neon" 또는 "sensitive task needs a direct Gemini 4 Neon session" | Neon이 필요한 작업인데 세션이 다른 모델이거나 Orchestrator | 모델 선택기에서 Gemini 4 Neon을 고르고 새 대화를 연다 |
 | `Evidence`라는 폴더 안에서 파일 쓰기가 전부 막힘 | 동반 플러그인의 증거 보호 가드 | 동반 플러그인 쪽 문제다. lazyneon-workspace를 최신으로 업데이트한다. 이 가드는 설정 파일로 끌 수 없다 |
 | 세션 시작 블록이 안 보임 | 등록 실패 또는 앱이 `node`를 못 찾음 | 위 1단계의 doctor를 다시 실행하고 Antigravity를 완전히 껐다 켠다. 그래도 안 되면 [미확인] 영역이므로 화면을 캡처해 문의한다 |
