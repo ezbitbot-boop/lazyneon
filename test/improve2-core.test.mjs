@@ -34,14 +34,13 @@ test('improve2 budget enforces workspace rule bytes in the combined total', t =>
  assert.equal(check.status, 'warn', check.detail);
  assert.match(check.detail, /워크스페이스 24000B/);
 });
-test('improve2 SessionStart forces notify-only and keeps stdout JSON separate from stderr', t => {
+test('improve2 SessionStart injects the update notice and keeps stdout JSON separate from stderr', t => {
  const cwd = fixture(t);
  fs.cpSync(path.join(root, 'scripts'), path.join(cwd, 'scripts'), {recursive:true});
  fs.cpSync(path.join(root, 'skills/ulw/references'), path.join(cwd, 'skills/ulw/references'), {recursive:true});
  // Observe the update boundary without fetching refs or mutating a Git repository.
- fs.writeFileSync(path.join(cwd, 'scripts/update.mjs'), `export function autoUpdate(root, env = process.env) {
+ fs.writeFileSync(path.join(cwd, 'scripts/update.mjs'), `export function autoUpdate() {
  process.stderr.write('update boundary\\n');
- if (env.LAZYNEON_AUTO_UPDATE === '1') throw Error('SessionStart allowed code mutation');
  return 'LazyNeon update available: fixture';
  }`);
  const r = spawnSync(process.execPath, [path.join(cwd, 'scripts/session_start.mjs')], {

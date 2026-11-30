@@ -43,6 +43,7 @@ Generated from `docs/skill-source-receipts.json` (2026-11-15 rewrite). `skill_or
 | [`ndpvt-web/latex-document-skill`](https://github.com/ndpvt-web/latex-document-skill) | `54279f78ecd9` | none declared | `skills/ulw-research/references/latex-report.md` | ideas only |
 | [`Marker-Inc-Korea/ko-pii`](https://github.com/Marker-Inc-Korea/ko-pii) | `8957e8bc9f0a` | MIT | `../lazyneon-workspace/skills/korean-pii-masker/SKILL.md` | reference only |
 | [`fivetaku/insane-search`](https://github.com/fivetaku/insane-search) | `82211894339e` | MIT | `skills/ulw-research/scripts/fetch-guard.mjs` | internal-address and injection-signal rules adapted; the engine is called, not bundled, only with --allow-bypass |
+| [`dbc-hbin/omp-superkit`](https://github.com/dbc-hbin/omp-superkit) | `0cc5b4e6a6ac` | MIT (`prompts/models/claude-opus-5-5.js` SPDX header; no repository LICENSE) | `rules/AGENTS.md` | ideas only, no text copied: intent gate, task order as scope limit, a failed step is not a reason to pause or ask |
 
 ## 3. Removed on 2026-11-15
 

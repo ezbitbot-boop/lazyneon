@@ -168,6 +168,8 @@ Size (`single` / `subagents`): (1) ≥3 code-file paths in the prompt (e.g. `src
 - `agy --model <id>` from a terminal — confirmed at the CLI level only.
 - `agy --model <id>` via `run_command` inside a /ulw session (print mode, different tool permissions, separate context) — **unverified-nested**: never tested. Single Hydrogen tasks proceed in the current session model with the one-line notice; parallel execution instead fans out through the configured Hydrogen tier (host mapping still unverified). For single execution, the classifier emits `verified_path: "unverified-nested"` and `action: "proceed in session model + notice"`.
 
+**Quota caveat for custom agents (observed from Antigravity CLI 1.5.17):** conversations run by a custom agent (`.agents/agents/*`, plugin agents and their subagents; launched for example with `agy --agent <name>` or `agy acp --agent <name>`) are billed at a higher quota rate than the default agent. Google closed [antigravity-cli #1890](https://github.com/google-antigravity/antigravity-cli/issues/1890) as intended (repository collaborator, 2026-11-27), stated that scope, and did not state the ratio or the version it started; the reporter observed it first on 1.5.17, measuring 4.00× weekly and 5-hour quota per token against 1.5.16 with `agy acp --agent`. The default and built-in agents are unchanged. LazyNeon ships rules, skills and hooks but no custom agent, so run it without `--agent`. Quota readings taken with `--agent` on 1.5.17 or later are not comparable with earlier readings.
+
 **Historical post-reset live-check plan (2026-11-14; not executed in this fix round)**:
 
 ```bash
