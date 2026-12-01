@@ -829,3 +829,18 @@ test("app measurements 2026-11-27..29: notes, docs and rules stay consistent", (
 	assert.match(doc, /Carbon: 2–4 tasks per batch, 10 OCR images per batch/);
 	assert.match(doc, /Neon adversarial review: at most 2 cases per batch/);
 });
+
+test("task-type recipes: reachable from ulw, numbers match the measurement tables, unmeasured parts marked", () => {
+	const doc = fs.readFileSync(path.join(ROOT, "docs", "model-routing.md"), "utf8");
+	const recipes = fs.readFileSync(path.join(ROOT, "skills", "ulw", "references", "task-type-recipes.md"), "utf8");
+	assert.match(fs.readFileSync(SKILL_PATH, "utf8"), /references\/task-type-recipes\.md/);
+	assert.match(doc, /### Task-type recommendations/);
+	// Each recipe number is also in the R7/R8/R9 tables it cites.
+	assert.match(doc, /\| Neon \| 0\.0% \| 458\/460 \|[^\n]*40 images at once \|/);
+	assert.match(doc, /\| Carbon \| 0\.0% \| 460\/460 \|[^\n]*10 images per batch/);
+	assert.match(doc, /\| Carbon \| 4\/4 \| 4\/4 \|/);
+	assert.match(doc, /\| Neon \| 3\/4 /);
+	for (const text of ["458/460", "460/460", "Neon 5/5, Hydrogen 5/5", "Carbon 4/4, Neon 3/4", "40장", "10장씩", "2~4문제", "ffmpeg"]) assert.ok(recipes.includes(text), text);
+	assert.equal((recipes.match(/\[미측정\]/g) ?? []).length, 5);
+	assert.ok(!Object.keys(ROUTING.task_kinds).some(kind => /translat|shorts|textbook/.test(kind)), "recipes are not classifier routes");
+});
