@@ -36,6 +36,7 @@
 | "dedot", "가운뎃점", "middle dot", "점 정리" | `$dedot` | Korean middle-dot (·) review, suggestion-only |
 | "coding sessions", "past session", "세션 복구" | `$coding-agent-sessions` | Cross-platform coding-agent session finder |
 | "data analysis", "csv", "parquet", "duckdb", "polars" | `$data-scientist` | DuckDB/Polars resident-kernel data processing |
+| "데이터 시각화", "빈도 막대", "Vega-Lite", "chart selection" | `$dataviz` | 표와 차트 선택, 로컬 명세 검사 |
 | "frontend", "ui-ux", "design system" | `$frontend` | Senior designer-grade UI/UX design systems & motion rules |
 | "visual-qa", "pixel diff", "ui check", "시각적 검증" | `$visual-qa` | Multimodal UI verification & CJK precision review |
 | "image-prompt", "공냥 프롬프트", "이미지 프롬프트" | `$image-prompt` | Image generation prompt compiler & playbook |

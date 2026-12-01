@@ -125,6 +125,7 @@ invoke_subagent({
 - **근본 원인 디버깅 / 3가설 반증**: `debugging` (`skills/debugging/SKILL.md`), `references/hypothesis-tree.md`
 - **AST 구조 개편 / 슬롭 제거**: `refactor`, `ast-grep`, `remove-ai-slops`
 - **UI/UX/AX & 시각 검증**: `frontend`, `visual-qa`, `diagram-design`, `logo-design`
+- **수치 비교와 차트 선택**: [dataviz](../dataviz/SKILL.md)
 - **고위험 변경 시 심화 검증 레퍼런스 및 v2.0 엔진**:
   - 아키텍처 경계 감사: `references/arch-guard.md`
   - 간헐적 테스트 격리: `references/flaky-guard.md`
