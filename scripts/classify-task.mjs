@@ -82,7 +82,7 @@ function pixelConversion(text, sources, targets) {
 	});
 }
 
-const PIXEL_ART_KINDS = ["pixel_art", "pixel_art_conversion", "pixel_art_kit"];
+const PIXEL_ART_KINDS = ["pixel_art", "pixel_art_portrait", "pixel_art_conversion", "pixel_art_two_stage", "pixel_art_kit"];
 
 function scoreKinds(prompt, taskKinds, roles) {
 	const lower = prompt.toLowerCase();
@@ -97,16 +97,20 @@ function scoreKinds(prompt, taskKinds, roles) {
 		// A kit needs a kit name or enough of its parts (palette, tiles, animation, scene).
 		if (!keywords.length && groups < (def.signals.min_component_groups ?? 0)) scores[kind] = 0;
 	}
-	// Kit parts count only in a pixel-art request.
-	if (!scores.pixel_art && !scores.pixel_art_conversion) scores.pixel_art_kit = 0;
-	if (scores.pixel_art_kit) scores.pixel_art = scores.pixel_art_conversion = 0;
-	if (scores.pixel_art_conversion) scores.pixel_art = 0;
-	// In "review a sprite sheet", the sheet is an input to the gate.
-	if (scores.pixel_art && !scores.implementation && !/\b(?:draw|make|generate)\b|그려|그리|제작/i.test(lower)) {
+	// Kit, portrait and two-stage signals count only in a pixel-art request.
+	if (!scores.pixel_art && !scores.pixel_art_conversion) scores.pixel_art_kit = scores.pixel_art_portrait = scores.pixel_art_two_stage = 0;
+	if (scores.pixel_art_kit) scores.pixel_art = scores.pixel_art_conversion = scores.pixel_art_portrait = scores.pixel_art_two_stage = 0;
+	// In "review a sprite sheet", the sheet is an input to the gate; a conversion is itself the task.
+	if (!scores.pixel_art_conversion && !scores.implementation && !/\b(?:draw|make|generate)\b|그려|그리|제작/i.test(lower)) {
 		const existingTask = scores.mechanical || scores.count_extract || scores.media_transcribe ||
 			Object.keys(taskKinds).some(k => scores[k] && isGate(roles, taskKinds[k].role));
-		if (existingTask) scores.pixel_art = 0;
+		if (existingTask) scores.pixel_art = scores.pixel_art_portrait = scores.pixel_art_two_stage = 0;
 	}
+	// A portrait stays with Neon alone unless animation, a background or best quality is also asked.
+	if (scores.pixel_art_portrait && !scores.pixel_art_two_stage) scores.pixel_art_conversion = 0;
+	else scores.pixel_art_portrait = 0;
+	if (scores.pixel_art_conversion) scores.pixel_art_two_stage = 0;
+	if (scores.pixel_art_conversion || scores.pixel_art_two_stage || scores.pixel_art_portrait) scores.pixel_art = 0;
 	// Specific art work replaces generic "create" or "convert" execution steps.
 	if (PIXEL_ART_KINDS.some(k => scores[k])) {
 		scores.implementation = 0;
@@ -215,6 +219,13 @@ export function getAction(model, roles, roleName, mode, subagentTiers = {}, sess
  const neon = modelFamily(required) === 'gemini-4-neon' ? required : roles.default.model;
  const available = Object.values(subagentTiers).includes(modelFamily(neon));
  return (available ? `delegate: invoke_subagent ${neon}` : `refuse: needs ${neon}; ${SWITCH_TO_NEON}`) + suffix;
+}
+
+// Two-stage pixel art: a Carbon session gets the Neon draft and saves its own fixed or redrawn file.
+const SWITCH_TO_CARBON = "switch the model picker to Gemini 4 Carbon (모델 선택기에서 Gemini 4 Carbon 선택)";
+function carbonFixAction(sessionModel) {
+ if (modelFamily(sessionModel) === CARBON) return "proceed in session; fix or redraw the Neon draft and save the final file";
+ return `after the Neon draft: ${SWITCH_TO_CARBON}; Carbon fixes or redraws the draft and saves the final file; without a Carbon session, deliver the Neon draft`;
 }
 
 /** Protected work never leaves the session: no subagent fan-out, no `pro` delegation, no Orchestrator. */
@@ -393,6 +404,10 @@ export function classifyTask(prompt, hostPayload = {}) {
 		...executionRoles.map(role => ({ role, model: longContext ? roles.long_context.model : mode === "subagents" ? roles.parallel_workers.model : roles[role].model, action: act(longContext ? roles.long_context.model : roles[role].model, longContext ? "long_context" : role, mode) })),
 		...gateSteps.filter(step => step.role !== "plan"),
 	] : [{ role: roleName, model: workerModel ?? model, action }];
+ // Protected work stays in one direct Neon session, so it gets no Carbon stage.
+ const secondStage = hydrogenExcluded ? null : Object.keys(task_kinds).filter(k => scores[k] > 0).map(k => task_kinds[k].second_stage).find(Boolean) ?? null;
+ const draft = steps.findIndex(step => step.role === 'pixel_art');
+ if (secondStage && draft >= 0) steps.splice(draft + 1, 0, { role: secondStage, model: roles[secondStage].model, action: carbonFixAction(sessionModel) });
  // Hydrogen reports are claims: insert a Neon evidence check before any adoption/final gate.
  for (let i = steps.length - 1; i >= 0; i--) {
   if (modelFamily(steps[i].model) !== 'gemini-4-hydrogen') continue;
@@ -430,7 +445,9 @@ export function classifyTask(prompt, hostPayload = {}) {
 		.sort((a, b) => scores[b] - scores[a])
 		.map((k) => roles[task_kinds[k].role]?.rule)
 		.filter(Boolean);
-	const rules = [...new Set([...matchedRules, hydrogenExcluded ? routing.protected_materials?.delegation_rule : null, routing.common_rule].filter(Boolean))];
+	// Every pixel-art route, kits included, carries the Hydrogen and paid-model rule.
+	const pixelRules = PIXEL_ART_KINDS.some(k => scores[k]) ? [secondStage && roles[secondStage].rule, roles.pixel_art.rule] : [];
+	const rules = [...new Set([...matchedRules, ...pixelRules, hydrogenExcluded ? routing.protected_materials?.delegation_rule : null, routing.common_rule].filter(Boolean))];
  const reasoning_language = hydrogenExcluded ? 'ko' : reasoningLanguage(prompt, kind, Object.keys(task_kinds).filter(k => scores[k] > 0));
  if (reasoning_language === 'en') rules.push(ENGLISH_GUIDANCE);
 	const sttModel = Object.keys(task_kinds)
