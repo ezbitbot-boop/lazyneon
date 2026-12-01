@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
@@ -134,4 +134,33 @@ test('UTC frequency buckets assign midnight to the next day', () => {
   assert.deepEqual(checkSpec(spec, ref).errors, []);
   ref[0].instant = day(2);
   assert.ok(codes(checkSpec(spec, ref)).includes('bin'));
+});
+
+test('reference totals preserve a one-count difference in a large integer bucket', () => {
+  const spec = chart();
+  spec.data.values[1].count = 10 ** 15;
+  const reference = structuredClone(spec.data.values);
+  reference[1].count++;
+  assert.ok(codes(checkSpec(spec, reference)).includes('reference-total'));
+});
+
+test('only channels rendered by the mark can repeat a color field', () => {
+  const spec = chart();
+  spec.encoding.color = {type:'nominal', field:'status', scale:{range:['#0072b2']}};
+  spec.encoding.shape = {type:'nominal', field:'status'};
+  assert.ok(codes(checkSpec(spec)).includes('color-only'));
+  spec.mark = 'point';
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('the bar length and bin edge must use the columns that were reconciled', () => {
+  const spec = chart();
+  for (const row of spec.data.values) row.other = 100;
+  spec.layer = [{mark:'bar', encoding:{x:{field:'other', type:'quantitative'}}}, {mark:'text', encoding:{text:{field:'count'}}}];
+  delete spec.mark;
+  assert.ok(codes(checkSpec(spec)).includes('value-field'));
+
+  const frequency = JSON.parse(readFileSync(new URL('../skills/dataviz/templates/frequency-bar.vl.json', import.meta.url)));
+  frequency.layer[0].encoding.x2.field = frequency.usermeta.bin.start;
+  assert.ok(codes(checkSpec(frequency)).includes('bin'));
 });

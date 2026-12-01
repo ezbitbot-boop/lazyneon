@@ -15,9 +15,21 @@ function axisChecks(view, channel, def, rows, meta, error, warn) {
     const limits = [scale.domainMin, scale.domainMax, ...(Array.isArray(scale.domain) ? scale.domain : [])].filter(v => v !== undefined);
     if ([...values, ...limits].some(v => !Number.isFinite(v) || v <= 0)) error('log', field, 'Log scale includes a nonpositive or nonnumeric value.', 'Use a linear scale or supply positive measurements.');
   }
-  if (type !== 'bar' || !['x', 'y'].includes(channel) || def.type !== 'quantitative') return;
+  if (type !== 'bar' || !['x', 'y'].includes(channel)) return;
   const end = encoding[channel + '2'];
-  if (def.bin === 'binned' && meta.bin?.start === def.field && end?.field === meta.bin.end) return;
+  if (meta.bin && meta.bin.start === def.field) {
+    if (end?.field !== meta.bin.end) error('bin', field, 'Drawn interval differs from the checked interval.', 'Map the secondary position to the declared end column.');
+    return;
+  }
+  if (def.type !== 'quantitative') return;
+  const other = encoding[channel === 'x' ? 'y' : 'x'];
+  if (other?.type === 'quantitative' && other.field !== meta.bin?.start) {
+    const lengthChannel = view.mark.orient === 'horizontal' ? 'x' : 'y';
+    if (channel !== lengthChannel) return;
+  }
+  if (def.field !== meta.valueField) {
+    error('value-field', field, 'Bar length differs from the checked measure.', 'Map the length channel to usermeta.valueField.');
+  }
   const domain = scale.domain;
   const fixed = Array.isArray(domain) && domain.length >= 2 && domain.every(Number.isFinite);
   const min = scale.domainMin ?? (fixed ? Math.min(...domain) : undefined);
@@ -90,7 +102,9 @@ export function checkViews(spec, error, warn) {
     for (const ch of colorChannels) {
       const field = view.encoding[ch]?.field;
       if (!field) continue;
-      const redundant = ['x', 'y', 'shape', 'size', 'text'].some(k => view.encoding[k]?.field === field) ||
+      const redundant = ['x', 'y'].some(k => view.encoding[k]?.field === field) ||
+        (view.type === 'point' && view.encoding.shape?.field === field) ||
+        (view.type !== 'rect' && view.encoding.size?.field === field) ||
         views.some(v => v.type === 'text' && v.encoding.text?.field === field &&
           ['x', 'y'].every(k => v.encoding[k]?.field === view.encoding[k]?.field));
       if (!redundant) error('color-only', view.path + '.encoding.' + ch, 'Only color identifies ' + field + '.', 'Also encode the same field by position, shape, size or a direct text label.');

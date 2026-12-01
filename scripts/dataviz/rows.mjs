@@ -1,7 +1,10 @@
 const present = value => typeof value === 'string' && value.trim() !== '';
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const close = (a, b) => Number.isFinite(a) && Number.isFinite(b) &&
-  Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
+function close(a, b) {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  if (Number.isInteger(a) && Number.isInteger(b)) return a === b;
+  return Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
+}
 
 function numeric(value, csv) {
   if (csv && present(value) && /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return Number(value);
