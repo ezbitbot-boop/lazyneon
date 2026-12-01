@@ -127,6 +127,24 @@
 			"model": "gemini-4-hydrogen-high",
 			"note": "[앱 실측 2026-11-27..29; 호스트 미측정] Neon plans/verifies; Hydrogen execution workers only, never a gate. Gemini app, 13 hard synthetic tasks: executing a Neon plan 13/13 (one grader false positive excluded), Hydrogen alone 11/13. Not for OCR of vertical text (added digits).",
 			"recommended_level": "high"
+		},
+		"pixel_art": {
+			"model": "gemini-4-neon-high",
+			"note": "[앱 실측 2026-11-30~12-01 1~3차; 호스트 미측정] Neon alone for items, icons, portraits and other single drawings; Neon also drafts for the two-stage route. Round 3 (6 large cases, 10 entries): Neon 74.0, Neon draft then Carbon fix 82.5, Carbon 73.9, Neon draft with Carbon critique only 71.0, Hydrogen 54.4. A Carbon fix did not help items (-1.2) or the portrait (-2.7). One run per case; judges agreed on 67% (kappa 0.35). Round 2: Neon 81.5, Carbon 76.9, Hydrogen 56.9. Round 1 rules: Hydrogen 24/24, Neon 23/24, Carbon 22/24; conversion SSIM 0.921 for Neon, 0.866 for Hydrogen and 0.849 for Carbon.",
+			"rule": "도트: Hydrogen은 쓰지 않는다. 유료 모델은 선택 사항이다: 최고 품질은 Fable, 빠르고 싼 기술형 스프라이트(타일 이음매·프레임 일관성)는 Astra. 사용자 환경에 있고 사용자가 요청할 때만 쓰며, 유료 실행을 자동으로 시작하지 않는다.",
+			"recommended_level": "high"
+		},
+		"pixel_art_fix": {
+			"model": "gemini-4-carbon-medium",
+			"note": "[앱 실측 2026-12-01 3차; 호스트 미측정] Second stage after a Neon draft: Carbon fixes or redraws it (it redrew all 6). Gain over Neon alone: animation +21.5, background +15.3, photo conversion +12.7; mean +8.5. Blind head-to-head 19-5 against Neon and 15-9 against Carbon alone. The Carbon stage took 19 minutes per case on average. Carbon critique applied by Neon scored 71.0 (-3.0 against Neon alone).",
+			"rule": "2단계: Neon 초안 파일을 Carbon 세션에 넘겨 Carbon이 직접 고치거나 다시 그려 최종 파일을 저장한다. Carbon이 지적만 쓰고 Neon이 고치는 방식은 쓰지 않는다. Carbon 세션을 쓸 수 없으면 Neon 초안을 납품한다.",
+			"recommended_level": "medium"
+		},
+		"pixel_art_kit": {
+			"model": "gemini-4-carbon-medium",
+			"fallback": "gemini-4-neon-high",
+			"note": "[앱 실측 2026-11-30~12-01 2·3차; 호스트 미측정] Long multi-step pixel-art set: shared palette, tileset, animation and a composed scene. Game kit, Carbon alone against Neon: round 2 99.5 vs 87.2 (both judges chose Carbon in every comparison), round 3 88.4 vs 73.3; Neon draft then Carbon fix scored 79.0 in round 3. Carbon took 24.7 and 25.4 minutes. One case per round. Medium, like every Carbon entry here (hallucination rate medium 4.2% vs high 11.4%); the app ran its default thinking level. No subagent tier runs Carbon: switch the session model to Carbon, otherwise Neon proceeds in session.",
+			"recommended_level": "medium"
 		}
 	},
 	"modes": {
@@ -505,6 +523,182 @@
 					"전체 소스",
 					"전체 저장소 분석"
 				]
+			}
+		},
+		"pixel_art": {
+			"description": "Draw pixel art with Neon alone: items, icons and other single drawings",
+			"role": "pixel_art",
+			"signals": {
+				"keywords": [
+					"pixel art",
+					"pixel-art",
+					"pixelart",
+					"sprite",
+					"sprites",
+					"sprite sheet",
+					"sprite sheets",
+					"spritesheet",
+					"tileset",
+					"tilesets",
+					"seamless tile",
+					"seamless tiles",
+					"brick tile",
+					"brick tiles",
+					"tileable",
+					"tile set",
+					"도트",
+					"픽셀아트",
+					"픽셀 아트",
+					"스프라이트",
+					"타일"
+				],
+				"patterns": []
+			}
+		},
+		"pixel_art_portrait": {
+			"description": "Draw or convert a pixel-art portrait with Neon alone, unless animation, a background or best quality is also asked",
+			"role": "pixel_art",
+			"signals": {
+				"keywords": [
+					"portrait",
+					"portraits",
+					"avatar",
+					"avatars",
+					"초상화",
+					"인물화",
+					"아바타",
+					"얼굴"
+				],
+				"patterns": []
+			}
+		},
+		"pixel_art_conversion": {
+			"description": "Convert a source photo or illustration into pixel art",
+			"role": "pixel_art",
+			"second_stage": "pixel_art_fix",
+			"signals": {
+				"keywords": [
+					"photo",
+					"photos",
+					"photograph",
+					"photographs",
+					"image",
+					"images",
+					"picture",
+					"pictures",
+					"illustration",
+					"illustrations",
+					"사진",
+					"일러스트",
+					"삽화",
+					"그림",
+					"이미지"
+				],
+				"patterns": [
+					"pixel art",
+					"pixel-art",
+					"pixelart",
+					"pixelate",
+					"pixelize",
+					"to pixel",
+					"to-pixel",
+					"→pixel",
+					"→ pixel",
+					"도트",
+					"픽셀아트",
+					"픽셀 아트",
+					"픽셀화"
+				]
+			}
+		},
+		"pixel_art_two_stage": {
+			"description": "Pixel-art animation, sprite sheets, backgrounds or seamless tiles, or an explicit best-quality request: Neon drafts, then Carbon fixes or redraws",
+			"role": "pixel_art",
+			"second_stage": "pixel_art_fix",
+			"signals": {
+				"keywords": [
+					"animation",
+					"animations",
+					"animated",
+					"walk cycle",
+					"walk cycles",
+					"sprite sheet",
+					"sprite sheets",
+					"spritesheet",
+					"frames",
+					"애니메이션",
+					"프레임",
+					"걷기",
+					"스프라이트 시트",
+					"background",
+					"backgrounds",
+					"tile",
+					"tiles",
+					"tileset",
+					"tilesets",
+					"tile set",
+					"seamless",
+					"tileable",
+					"parallax",
+					"배경",
+					"타일",
+					"이음매",
+					"이음새",
+					"심리스",
+					"best quality",
+					"highest quality",
+					"maximum quality",
+					"top quality",
+					"최고 품질",
+					"최고 퀄리티",
+					"최상 품질",
+					"품질 최우선"
+				],
+				"patterns": []
+			}
+		},
+		"pixel_art_kit": {
+			"description": "Make a long multi-step pixel-art set: a kit name, or at least three of shared palette, tileset, animation and composed scene",
+			"role": "pixel_art_kit",
+			"signals": {
+				"keywords": [
+					"game kit",
+					"game kits",
+					"game asset kit",
+					"게임 키트",
+					"게임 에셋 키트"
+				],
+				"patterns": [],
+				"component_groups": [
+					[
+						"palette",
+						"palettes",
+						"팔레트"
+					],
+					[
+						"tile",
+						"tiles",
+						"tileset",
+						"tilesets",
+						"tile set",
+						"타일"
+					],
+					[
+						"animation",
+						"animations",
+						"animated",
+						"frames",
+						"walk cycle",
+						"애니메이션",
+						"프레임"
+					],
+					[
+						"scene",
+						"scenes",
+						"장면"
+					]
+				],
+				"min_component_groups": 3
 			}
 		}
 	},

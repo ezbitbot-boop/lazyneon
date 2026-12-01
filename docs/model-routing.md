@@ -6,6 +6,38 @@
 
 **2026-11-20 소유자 요청으로 Argon을 라우팅에서 제거했다.** [미측정] 통과율 실측 전: 기본·구현은 Neon high → medium, 일반 리뷰·계획·최종 리뷰·보안·PII·포렌식 게이트는 Neon high 기준선이며 실패 검증·인터페이스 변경·상충 근거(reason/evidence)가 있는 경우만 xhigh로 승격한다. 지연·실패 뒤 자동 중복 호출은 하지 않는다. 긴 컨텍스트는 Neon high → Carbon high. Hydrogen high는 장기 실행·병렬 워커 전용이며 게이트에 금지한다. 역사적 측정은 Neon 성능을 뜻하지 않는다.
 
+## Pixel-art app measurements 2026-11-30..12-01
+
+Three rounds ran in the Gemini app (Task mode) on synthetic inputs. Round 1 checked rules on 24 small cases. Rounds 2 and 3 judged quality on the same 6 large cases. Case score is half blind pairwise win rate (Claude Opus 5.5 and GPT-6.2 Astra as judges, both A/B orders) and half automatic quality. Round 3 decides the routing below.
+
+| Task | Kind | Route |
+|---|---|---|
+| Items, icons, portraits, other single drawings | `pixel_art`, `pixel_art_portrait` | Neon high alone |
+| Animation and sprite sheets, backgrounds and seamless tiles, an explicit best-quality request | `pixel_art_two_stage` | Neon high draft, then Carbon medium fixes or redraws it |
+| Photo or illustration to pixel art (portraits excepted) | `pixel_art_conversion` | Neon high draft, then Carbon medium fixes or redraws it |
+| Long game kit: shared palette, tileset, animation, composed scene | `pixel_art_kit` | Carbon medium alone, Neon high fallback |
+
+Round 3 case scores, with the Carbon stage of the two-stage route in minutes:
+
+| Area | Neon | Carbon | Neon → Carbon fix | Neon → Carbon critique → Neon | Carbon stage min |
+|---|---|---|---|---|---|
+| Photo to pixel art | 67.3 | 57.4 | 79.9 (+12.7) | 70.3 | 17.6 |
+| Seamless background | 75.0 | 77.8 | 90.3 (+15.3) | 69.4 | 10.3 |
+| Item set | 82.8 | 78.8 | 81.7 (−1.2) | 73.1 | 23.3 |
+| Portrait | 75.1 | 79.4 | 72.4 (−2.7) | 89.1 | 18.3 |
+| Walk animation | 70.5 | 61.4 | 92.0 (+21.5) | 56.3 | 19.7 |
+| Game kit | 73.3 | 88.4 | 79.0 (+5.7) | 67.5 | 25.1 |
+| Mean | 74.0 | 73.9 | 82.5 (+8.5) | 71.0 (−3.0) | 19.1 |
+
+- **Two-stage route:** Carbon gets the Neon draft and saves its own final file; it redrew all 6. Blind head-to-head: 19–5 against Neon, 15–9 against Carbon alone. The Carbon stage adds about 19 minutes per case (Neon alone took 35.5 minutes for all 6). No subagent tier runs Carbon, so the second stage is a Carbon session the user opens with the draft; without one, the Neon draft is the deliverable. Protected materials skip the Carbon stage, and kits move to Neon, because protected work stays in one direct Neon session.
+- **Not used:** Carbon critique applied by Neon (71.0, −3.0 against Neon; it won only the portrait). Hydrogen: last in round 3 (54.4, blind 13.9%) and round 2 (56.9); its only rule lead was 24/24 against Neon's 23/24 in round 1.
+- **Game kit:** Carbon alone beat both Neon and the two-stage route: round 3 88.4 against 79.0 and 73.3, round 2 99.5 against Neon's 87.2 (both judges chose Carbon in every comparison). Carbon took 25.4 minutes.
+- **Paid, opt-in only:** Fable scored highest (86.9; 108.6 minutes, $45.71 for 6 cases). Astra was fastest and cheap (71.7; 7.0 minutes, $1.58), 2nd on the walk animation and game kit, but 0% blind on photo conversion. Use either only when the user's setup has it and the user asks; never start paid runs automatically.
+- **Carbon level:** medium, like the `long_context` fallback (hallucination rate 4.2% against 11.4% for high). The app ran its default thinking level; host tiers are unmeasured.
+- **Caveats:** one run per case (n = 6); judges agreed on 67% of 540 comparisons (κ = 0.35); Opus and Astra were judges and entrants, and the Opus judge rated Opus 64.4 against the Astra judge's 50.9. Two-stage times are serial sums. Round 3 scores come from a 10-entry pool and do not compare directly with round 2.
+
+Sources: round 1 `pixelart-7models-1130.md` and `pixelart-bench/scorer.py`; round 2 `pixelart-round2/ranking.md`; round 3 `pixelart-round3/ranking.md` and `ranking.json`.
+
 ## Gemini app measurements 2026-11-27..29
 
 Environment: every run below was in the Gemini desktop app (Task mode, default thinking level, Ultra account), not on the Antigravity host. All corpora are synthetic and each case ran once. These numbers are evidence for the app, not a measurement of `/ulw` tiers: the `-medium`/`-high` routing tiers stay unmeasured on the host, and role notes in `model-routing.json` say `[앱 실측 2026-11-27..29; 호스트 미측정]`.
@@ -144,7 +176,7 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 
 세션 모델 해석은 `scripts/session-model.mjs` 하나를 공유한다. 우선순위는 비어 있지 않은 문자열인 payload의 `modelName` → `model_name` → `sessionModel` → `session_model` → `model` → `session.modelName` → `session.model`, 이어서 `ANTIGRAVITY_MODEL_NAME` → `ANTIGRAVITY_MODEL` → `unknown`이다. 분류 CLI는 payload를 받지 않으므로 환경변수 순서부터 적용한다. 공백 문자열은 건너뛰며 `GEMINI_MODEL`은 호스트 세션 보고값이 아니므로 사용하지 않는다. SessionStart가 주입한 `플러그인 경로:`를 명령의 설치 경로로 사용한다.
 
-`/ulw` runs `node "<플러그인 경로>/scripts/classify-task.mjs" "<task description>"` at the start of every task (before writing `.lazyneon/ulw-scope.md`) and follows its JSON output. The classifier reads `task_kinds` from `skills/ulw/references/model-routing.json`; worker tiers are derived from `subagent_tiers`; only Neon is accepted as the orchestrator family. `ANTIGRAVITY_MODEL_NAME`/`ANTIGRAVITY_MODEL` can supply the host session model; Neon-only work in an Argon/Carbon/Hydrogen session refuses with "switch the model picker to Gemini 4 Neon", because no subagent tier reaches Neon (see `pro` below). Gate tasks run in the host-reported Neon session when its tier meets the requirement: classification records `pending` / `in_session`, never a passed verdict. The session must perform the review and retain evidence. Neon high satisfies the baseline; an evidenced promotion alone produces `xhigh 권장, high로 진행`; unknown levels proceed with a `[미확인]` notice. Protected tasks (`hydrogen_excluded`) also report `delegation: "forbidden"`: they never fan out and refuse non-Neon or Orchestrator sessions. SessionStart persists its report in `.lazyneon/session-model.json`; the shared resolver prefers direct host payload/environment, then workspace state (24-hour limit, matching session ID when supplied). A new SessionStart replaces old state even when unknown. CLI accepts a JSON host payload on stdin alongside the prompt argument. Delegation remains pending and requires real execution evidence.
+`/ulw` runs `node "<플러그인 경로>/scripts/classify-task.mjs" "<task description>"` at the start of every task (before writing `.lazyneon/ulw-scope.md`) and follows its JSON output. The classifier reads `task_kinds` from `skills/ulw/references/model-routing.json`; worker tiers are derived from `subagent_tiers`; only Neon is accepted as the orchestrator family. `ANTIGRAVITY_MODEL_NAME`/`ANTIGRAVITY_MODEL` can supply the host session model; Neon-only work in an Argon/Carbon/Hydrogen session refuses with "switch the model picker to Gemini 4 Neon", because no subagent tier reaches Neon (see `pro` below). The one exception is a Carbon role (`pixel_art_kit`), which proceeds in a Carbon session because no subagent tier reaches Carbon either. A task kind with `second_stage` (`pixel_art_conversion`, `pixel_art_two_stage`) adds a `pixel_art_fix` step on `gemini-4-carbon-medium` after the Neon draft; its action asks the user to switch the session to Carbon, or proceeds when the session already is Carbon. Gate tasks run in the host-reported Neon session when its tier meets the requirement: classification records `pending` / `in_session`, never a passed verdict. The session must perform the review and retain evidence. Neon high satisfies the baseline; an evidenced promotion alone produces `xhigh 권장, high로 진행`; unknown levels proceed with a `[미확인]` notice. Protected tasks (`hydrogen_excluded`) also report `delegation: "forbidden"`: they never fan out and refuse non-Neon or Orchestrator sessions. SessionStart persists its report in `.lazyneon/session-model.json`; the shared resolver prefers direct host payload/environment, then workspace state (24-hour limit, matching session ID when supplied). A new SessionStart replaces old state even when unknown. CLI accepts a JSON host payload on stdin alongside the prompt argument. Delegation remains pending and requires real execution evidence.
 
 | Task kind | Role | Model | Fallback |
 |---|---|---|---|
@@ -153,6 +185,11 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 | `forensic_verdict` | `forensic_verdict` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `count_extract` | `script_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `media_transcribe` | `tool_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
+| `pixel_art` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_portrait` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_conversion` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_two_stage` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_kit` | `pixel_art_kit` | `gemini-4-carbon-medium` | `gemini-4-neon-high` |
 | `mechanical` | `mechanical` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `plan` | `plan` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `judgment` | `verdict_review` | `gemini-4-neon-high` | `gemini-4-neon-high` |

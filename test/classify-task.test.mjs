@@ -105,6 +105,154 @@ test("FIX: '개인정보 마스킹 구현해줘' → sensitive with v3 (a matche
 
 const ROUTING = JSON.parse(fs.readFileSync(ROUTING_PATH, "utf8"));
 
+const CARBON_FIX = /^after the Neon draft: switch the model picker to Gemini 4 Carbon .*Carbon fixes or redraws the draft/;
+
+for (const [prompt, kind] of [
+	["Draw a 16×16 pixel art icon using four colours", "pixel_art"],
+	["RPG 아이템 아이콘 세트 4종 도트 96×96", "pixel_art"],
+	["Create a pixel art illustration of a pear", "pixel_art"],
+	["Draw a pixel art portrait", "pixel_art_portrait"],
+	["인물 사진을 96×96 도트 초상화로 변환해줘", "pixel_art_portrait"],
+	["Convert the portrait photo into pixel art", "pixel_art_portrait"],
+]) {
+	test(`pixel art uses Neon alone: ${prompt}`, () => {
+		const r = classify(prompt);
+		assertSchema(r, prompt);
+		assert.equal(r.kind, kind);
+		assert.equal(r.model, "gemini-4-neon-high");
+		assert.equal(r.mode, "single");
+		assert.equal(r.worker_model, null);
+		assert.deepEqual(r.steps.map(s => [s.role, s.model, s.action]), [["pixel_art", "gemini-4-neon-high", "proceed in session"]]);
+		assert.ok(r.rules.includes(ROUTING.roles.pixel_art.rule));
+		assert.ok(!r.rules.includes(ROUTING.roles.pixel_art_fix.rule));
+	});
+}
+
+for (const [prompt, kind] of [
+	["16색 팔레트로 도트 스프라이트 시트를 만들어줘", "pixel_art_two_stage"],
+	["기사 걷기 애니메이션 8프레임 64×64 도트로 그려줘", "pixel_art_two_stage"],
+	["횡스크롤 게임 배경 256×144 도트, 가로 이음매 없음", "pixel_art_two_stage"],
+	["벽돌 타일을 이음새 없이 만들어줘", "pixel_art_two_stage"],
+	["Create a seamless brick tile for a tileset", "pixel_art_two_stage"],
+	["Draw 5 sprite sheets across 3 files in parallel", "pixel_art_two_stage"],
+	["Make the best quality pixel art sword icon", "pixel_art_two_stage"],
+	["도트 초상화를 최고 품질로 그려줘", "pixel_art_two_stage"],
+	["사진을 16색 도트로 변환해줘", "pixel_art_conversion"],
+	["사진→도트", "pixel_art_conversion"],
+	["사진을 도트 그림으로 변환", "pixel_art_conversion"],
+	["일러스트를 픽셀아트로 만들어줘", "pixel_art_conversion"],
+	["Convert the fruit-bowl photo into pixel art with a four-colour palette", "pixel_art_conversion"],
+	["Turn the illustrations in 3 files into pixel art", "pixel_art_conversion"],
+	["Convert the illustration to a 32x32 pixel art icon", "pixel_art_conversion"],
+	["Make pixel art from a source photograph", "pixel_art_conversion"],
+]) {
+	test(`pixel art drafts on Neon, then Carbon fixes it: ${prompt}`, () => {
+		const r = classify(prompt);
+		assertSchema(r, prompt);
+		assert.equal(r.kind, kind);
+		assert.equal(r.model, "gemini-4-neon-high");
+		assert.equal(r.mode, "single");
+		assert.equal(r.worker_model, null);
+		assert.deepEqual(r.steps.map(s => [s.role, s.model]), [["pixel_art", "gemini-4-neon-high"], ["pixel_art_fix", "gemini-4-carbon-medium"]]);
+		assert.equal(r.steps[0].action, "proceed in session");
+		assert.match(r.steps[1].action, CARBON_FIX);
+		assert.ok(r.rules.includes(ROUTING.roles.pixel_art_fix.rule));
+		assert.ok(r.rules.includes(ROUTING.roles.pixel_art.rule));
+	});
+}
+
+for (const prompt of [
+	"도트 게임 키트 만들어줘",
+	"도트 게임 키트 최고 품질로 만들어줘",
+	"도트 게임 키트: 공유 팔레트 + 연결 타일셋 9종 + 8프레임 캐릭터 + 조합 장면",
+	"Make a pixel art game kit: shared palette, 9 connected tiles, an 8-frame walk cycle and a composed scene",
+	"Draw pixel art with one palette, a tileset and animation frames",
+]) {
+	test(`long pixel-art kits use Carbon alone: ${prompt}`, () => {
+		const r = classify(prompt);
+		assertSchema(r, prompt);
+		assert.equal(r.kind, "pixel_art_kit");
+		assert.equal(r.model, "gemini-4-carbon-medium");
+		assert.equal(r.fallback, "gemini-4-neon-high");
+		assert.equal(r.mode, "single");
+		assert.equal(r.worker_model, null);
+		assert.deepEqual(r.steps.map(s => [s.role, s.model, s.action]), [["pixel_art_kit", "gemini-4-carbon-medium", "proceed in session"]]);
+		assert.match(r.session_notice, /required=gemini-4-carbon-medium/);
+		assert.ok(r.rules.includes(ROUTING.roles.pixel_art.rule));
+	});
+}
+
+test("pixel-art parts below the kit threshold are not kits", () => {
+	for (const prompt of ["도트 타일셋과 팔레트를 만들어줘", "Draw a pixel art scene with an animated sprite", "Implement a tile renderer with palette animation for each scene"]) {
+		assert.notEqual(classify(prompt).kind, "pixel_art_kit", prompt);
+	}
+	assert.equal(classify("Implement a tile renderer with palette animation for each scene").kind, "implementation");
+});
+
+test("pixel-art sessions: Carbon runs kits and the fix stage, Neon runs drafts", async () => {
+	const { classifyTask } = await import("../scripts/classify-task.mjs");
+	const kit = "Make a pixel art game kit: palette, tileset, animation and scene";
+	const carbon = classifyTask(kit, { modelName: "gemini-4-carbon-medium" });
+	assert.equal(carbon.action, "proceed in session");
+	assert.equal(carbon.session_notice, null);
+	assert.equal(classifyTask(kit, { modelName: "gemini-4-carbon-high" }).action, "proceed in session");
+	const neon = classifyTask(kit, { modelName: "gemini-4-neon-high" });
+	assert.equal(neon.action, "proceed in session");
+	assert.match(neon.session_notice, /필요 gemini-4-carbon-medium/);
+	assert.match(classifyTask(kit, { modelName: "gemini-4-hydrogen-high" }).action, /^refuse: needs gemini-4-neon-high/);
+	const background = "도트 배경 그려줘";
+	const neonDraft = classifyTask(background, { modelName: "gemini-4-neon-high" });
+	assert.deepEqual([neonDraft.action, neonDraft.session_notice], ["proceed in session", null]);
+	assert.match(neonDraft.steps[1].action, CARBON_FIX);
+	const carbonFix = classifyTask(background, { modelName: "gemini-4-carbon-medium" });
+	assert.match(carbonFix.steps[0].action, /^refuse: needs gemini-4-neon-high/);
+	assert.equal(carbonFix.steps[1].action, "proceed in session; fix or redraw the Neon draft and save the final file");
+	// A Carbon session still refuses Neon gates.
+	assert.match(classifyTask("Create a sprite sheet, then run final review", { modelName: "gemini-4-carbon-high" }).action, /^refuse: needs gemini-4-neon-high/);
+});
+
+test("pixel art keywords keep unrelated edits and conversions on their usual routes", () => {
+	assert.equal(classify("버튼 스타일 수정해줘").kind, "implementation");
+	assert.equal(classify("배경 화면 스타일 수정해줘").kind, "implementation");
+	assert.equal(classify("Convert a photo to PNG").kind, "mechanical");
+	assert.equal(classify("Convert pixel art to a photo").kind, "mechanical");
+	assert.equal(classify("Rename the sprite sheets").kind, "mechanical");
+	assert.equal(classify("Review a sprite sheet").kind, "judgment");
+});
+
+test("pixel art keeps Neon gates and protected-material exclusions", () => {
+	const gated = classify("Create a sprite sheet, then run final review");
+	assert.deepEqual(gated.steps.map(s => s.role), ["pixel_art", "pixel_art_fix", "final_review", "verdict_review"]);
+	const kit = classify("Make a pixel art game kit, then run final review");
+	assert.deepEqual(kit.steps.map(s => [s.role, s.model]), [["pixel_art_kit", "gemini-4-carbon-medium"], ["final_review", "gemini-4-neon-high"], ["verdict_review", "gemini-4-neon-high"]]);
+	for (const prompt of ["Review a sprite sheet for personal data", "Make a pixel art game kit from the customer list with personal data", "Draw a pixel art walk cycle using the customer list with personal data"]) {
+		const protectedTask = classify(prompt);
+		assert.equal(protectedTask.delegation, "forbidden", prompt);
+		assert.ok(protectedTask.steps.every(s => s.model === "gemini-4-neon-high"), prompt);
+		assert.ok(!protectedTask.steps.some(s => s.role === "pixel_art_fix"), prompt);
+		assert.equal(protectedTask.worker_model, null, prompt);
+	}
+});
+
+test("pixel art routing notes agree with the measurement tables", () => {
+	const doc = fs.readFileSync(path.join(ROOT, "docs", "model-routing.md"), "utf8");
+	const { pixel_art: art, pixel_art_fix: fix, pixel_art_kit: kit } = ROUTING.roles;
+	for (const row of [
+		"| Photo to pixel art | 67.3 | 57.4 | 79.9 (+12.7) | 70.3 | 17.6 |",
+		"| Seamless background | 75.0 | 77.8 | 90.3 (+15.3) | 69.4 | 10.3 |",
+		"| Walk animation | 70.5 | 61.4 | 92.0 (+21.5) | 56.3 | 19.7 |",
+		"| Game kit | 73.3 | 88.4 | 79.0 (+5.7) | 67.5 | 25.1 |",
+		"| Mean | 74.0 | 73.9 | 82.5 (+8.5) | 71.0 (−3.0) | 19.1 |",
+	]) assert.ok(doc.includes(row), row);
+	for (const gain of ["animation +21.5", "background +15.3", "photo conversion +12.7", "mean +8.5", "71.0 (-3.0"]) assert.ok(fix.note.includes(gain), gain);
+	for (const score of ["Neon 74.0", "Neon draft then Carbon fix 82.5", "Hydrogen 54.4", "items (-1.2)", "portrait (-2.7)", "kappa 0.35", "Hydrogen 24/24"]) assert.ok(art.note.includes(score), score);
+	for (const score of ["99.5 vs 87.2", "88.4 vs 73.3", "79.0"]) assert.ok(kit.note.includes(score), score);
+	assert.ok(doc.includes("κ = 0.35") && doc.includes("$45.71") && doc.includes("$1.58"));
+	assert.match(art.rule, /Hydrogen은 쓰지 않는다/);
+	assert.match(art.rule, /Fable.*Astra.*자동으로 시작하지 않는다/);
+	assert.match(fix.rule, /지적만 쓰고 Neon이 고치는 방식은 쓰지 않는다/);
+});
+
 for (const [prompt, kind] of [
 	["E01 검토해서 보고서 써줘", "forensic_verdict"],
 	["카톡 대화에서 발신 건수 세줘", "count_extract"],
