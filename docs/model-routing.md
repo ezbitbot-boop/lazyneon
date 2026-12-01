@@ -6,6 +6,23 @@
 
 **2026-11-20 소유자 요청으로 Argon을 라우팅에서 제거했다.** [미측정] 통과율 실측 전: 기본·구현은 Neon high → medium, 일반 리뷰·계획·최종 리뷰·보안·PII·포렌식 게이트는 Neon high 기준선이며 실패 검증·인터페이스 변경·상충 근거(reason/evidence)가 있는 경우만 xhigh로 승격한다. 지연·실패 뒤 자동 중복 호출은 하지 않는다. 긴 컨텍스트는 Neon high → Carbon high. Hydrogen high는 장기 실행·병렬 워커 전용이며 게이트에 금지한다. 역사적 측정은 Neon 성능을 뜻하지 않는다.
 
+## 토큰 절감 수칙 (2026-12-02, [미측정])
+
+출처: N01ennn의 「Gemini 4 TOKEN CUT 1–3」 인포그래픽(2026-11-30, X 게시물). 구글 공식 자료가 아니라 Google AI Studio·Antigravity 문서(Tool retrieval, Media resolution, Context caching, Choosing a model, Tokens, File slicing)를 모은 2차 정리이고, 그림의 절감 수치는 작성자가 만든 예시 세션이다. 이 저장소에서 측정하지 않았으므로 규칙에는 동작만 옮기고 수치는 근거로 쓰지 않는다.
+
+| 수칙 | 정리본 주장 | LazyNeon 반영 |
+| --- | --- | --- |
+| 계획은 Neon, 손작업은 Hydrogen | Neon 계획 1회 + Hydrogen 실행(`previous_interaction_id`) | 이미 반영: R7 앱 실측 13/13, `skills/ulw` 계획→실행 분리 |
+| 고정 접두부를 앞에 | 암시적 캐시 최소 4,096토큰, 동적 상태는 뒤 | 이미 반영: `rules/AGENTS.md` 9번 |
+| 쉬운 일은 thinking 낮게 | API 기본 high, 추출·단순 편집은 low로 충분 | 새로 반영: `rules/AGENTS.md` 17번(워커) |
+| 워커에 새 컨텍스트 | 부모 스레드를 물려주지 않고 짧은 브리프만 | 새로 반영: 17번, 기존 워커 프롬프트 계약과 같은 방향 |
+| 파일은 경로로 | 파일 전문 대신 경로를 주고 필요한 부분만 읽음 | 새로 반영: 17번 |
+| 이미지 해상도 low | 기본 1,120토큰, low 280토큰 | 새로 반영: 17번(먼저 low, 필요한 부분만 crop) |
+| PDF·표는 필요한 부분만 | 읽은 쪽만 과금, 큰 표는 code execution으로 줄여 요약 | 새로 반영: 17번 |
+| 압축 후 분기 | 긴 탐색 뒤 결정·경로·실패 테스트·다음 단계만 남김 | 새로 반영: 17번 |
+| Carbon은 매 단계에 쓰지 않음 | Carbon 계획 + Hydrogen 구현 | 기존 라우팅 유지: Carbon은 긴 키트·폴백 전용 |
+| 도구 지연 로딩·긴 영상 agentic 처리 | `defer_loading`, `processing: agentic` | 반영 안 함: 호스트가 정하는 API 설정이라 플러그인이 바꿀 수 없음 |
+
 ## Pixel-art app measurements 2026-11-30..12-01
 
 Three rounds ran in the Gemini app (Task mode) on synthetic inputs. Round 1 checked rules on 24 small cases. Rounds 2 and 3 judged quality on the same 6 large cases. Case score is half blind pairwise win rate (Claude Opus 5.5 and GPT-6.2 Astra as judges, both A/B orders) and half automatic quality. Round 3 decides the routing below.
