@@ -47,3 +47,9 @@ WCAG 2.2의 일반 글자는 배경과 4.5:1, 큰 글자는 3:1, 값을 읽는 �
 - 비율은 `ratio: {"numerator":"성공","denominator":"시도","factor":100}`처럼 열 이름과 배율(1 또는 100)을 선언한다. 두 표에 분자·분모와 반올림 전 표시값을 넣는다. 각 행의 몫을 검산하고 버킷별 분자·분모 합계를 대조한다.
 - 구간은 `bin: {"start":"하한","end":"상한","closure":"[)"}`로 선언하고 키에 시작 열을 넣는다. 대조표에 원측정값이 있으면 `sampleField`로 그 열을 지정해 경계에 놓인 값의 소속도 확인한다.
 - 고정 색은 불투명한 `#RGB` 또는 `#RRGGBB`로 적는다. 색 척도에는 검사할 색 배열을 `scale.range`로 지정한다. 같은 필드를 위치·모양·크기 또는 셀 라벨에도 연결한다. 포인터를 올려야 보이는 툴팁은 직접 라벨을 대신할 수 없다.
+
+## 템플릿에서 HTML까지
+
+질문에 맞게 [가로 막대](templates/horizontal-bar.vl.json), [일별 빈도](templates/frequency-bar.vl.json), [히스토그램](templates/histogram.vl.json), [산점도](templates/scatter.vl.json), [히트맵](templates/heatmap.vl.json) 중 하나를 복사한다. 합성 예시의 행을 바꾸면 제목·설명·단위·기간·출처도 함께 갱신한다. 빈도 예시의 경계는 UTC 시각이고 히스토그램의 경계는 mm 단위의 숫자다.
+
+`node scripts/dataviz-render.mjs chart.vl.json chart.html`은 검사를 통과한 명세, 출처, 설명과 데이터 표를 한 파일에 담는다. 차트까지 넣으려면 `--vega-dir ./bundles`를 붙인다. 그 디렉터리에 서로 호환되는 브라우저용 UMD 파일 `vega.min.js`와 `vega-lite.min.js`를 준비한다. 내보낼 때 두 파일의 본문이 HTML에 들어간다. 재배포할 때는 사용한 버전의 라이선스와 고지를 함께 보존한다.

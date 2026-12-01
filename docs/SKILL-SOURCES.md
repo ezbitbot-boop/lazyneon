@@ -44,6 +44,9 @@ Generated from `docs/skill-source-receipts.json` (2026-11-15 rewrite). `skill_or
 | [`Marker-Inc-Korea/ko-pii`](https://github.com/Marker-Inc-Korea/ko-pii) | `8957e8bc9f0a` | MIT | `../lazyneon-workspace/skills/korean-pii-masker/SKILL.md` | reference only |
 | [`fivetaku/insane-search`](https://github.com/fivetaku/insane-search) | `82211894339e` | MIT | `skills/ulw-research/scripts/fetch-guard.mjs` | internal-address and injection-signal rules adapted; the engine is called, not bundled, only with --allow-bypass |
 | [`dbc-hbin/omp-superkit`](https://github.com/dbc-hbin/omp-superkit) | `0cc5b4e6a6ac` | MIT (`prompts/models/claude-opus-5-5.js` SPDX header; no repository LICENSE) | `rules/AGENTS.md` | ideas only, no text copied: intent gate, task order as scope limit, a failed step is not a reason to pause or ask |
+| [`vega/vega-lite`](https://github.com/vega/vega-lite) | unpinned | [BSD-3-Clause](https://raw.githubusercontent.com/vega/vega-lite/main/LICENSE) | `skills/dataviz/templates/`, `scripts/dataviz-render.mjs` | Declarative chart grammar and local compilation. Original synthetic examples. |
+
+Chart selection and contrast guidance in `skills/dataviz/SKILL.md` draws on the [visualization directory](https://clauswilke.com/dataviz/directory-of-visualizations.html), [WCAG text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) and [WCAG graphical contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html). The optional renderer embeds the browser bundles supplied at export time. See the [Vega-Lite embedding guide](https://vega.github.io/vega-lite/usage/embed.html).
 
 ## 3. Removed on 2026-11-15
 

@@ -243,6 +243,19 @@ SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변�
 | `mandela` | 평가·지표·벤치마크의 자기 채점·누수 8패턴 감사 (읽기 전용) |
 | `dedot` | 한국어 가운뎃점(·) 검토, 열린 나열만 쉼표 제안 (제안만, 무단 수정 없음) |
 
+## 데이터 시각화
+
+정확한 수치 몇 개로 답할 수 있으면 사실표를 쓴다. 분포나 추세를 읽어야 하면 가로 막대, 일별 빈도 막대, 히스토그램, 산점도, 히트맵 중 하나를 골라 합성 데이터를 바꾼다. 집계 기준, 0과 결측의 구분, 대조표 열 이름은 [데이터 시각화 스킬](skills/dataviz/SKILL.md)에 설명했다.
+
+```sh
+node scripts/dataviz-check.mjs skills/dataviz/templates/histogram.vl.json
+node scripts/dataviz-render.mjs skills/dataviz/templates/histogram.vl.json histogram.html
+```
+
+독립 집계표가 있으면 검사 명령에 `--reference totals.csv` 또는 `--reference totals.json`을 붙인다. HTML에는 설명, 출처, 표와 명세가 들어간다. 그림도 필요하면 내보내기 명령에 `--vega-dir ./bundles`를 붙인다. 이 경로는 로컬 브라우저용 UMD 파일 `vega.min.js`와 `vega-lite.min.js`가 있는 디렉터리다. 두 파일을 읽어 HTML에 포함하므로 열람할 때 네트워크 연결이 필요 없다.
+
+**English.** Check an inline Vega-Lite spec against optional CSV or JSON bucket totals, then export an offline HTML table with its description and source. Supply compatible local Vega and Vega-Lite browser bundles with `--vega-dir` to include the chart.
+
 ## 훅과 스크립트
 
 `hooks.json`에 등록된 훅 전체다(9개). "막음"은 도구 실행이나 답변 종료를 멈추는 것, "경고"는 다음 턴에 안내만 붙이는 것이다.
