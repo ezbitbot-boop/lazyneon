@@ -101,6 +101,16 @@ Four documents with known defects and four correct ones, written earlier by Neon
 - Neon adversarial review: at most 2 cases per batch.
 - Large batches fail silently (the app shows "done" with no result files). Split them and check that every expected output file exists before counting a batch as done.
 
+### Task-type recommendations
+
+No task kind exists for these three jobs, so they are recipes, not classifier routes (`skills/ulw/references/task-type-recipes.md`). No subagent tier reaches Carbon: a Carbon step is a Carbon session the user opens.
+
+| Task | Recommended flow | Evidence |
+|---|---|---|
+| Translate or rework a PDF in its original language | Neon builds a glossary and a per-chapter plan, Hydrogen workers take one chapter each, then Neon checks each chapter against the source and the glossary. OCR on Neon, 40 images per batch; pages heavy with numbers or formulas on Carbon, 10 images per batch. | OCR measured (R8): Neon 458/460 numbers at 40 images per batch, Carbon 460/460 at 10 per batch. Plan → execute split measured on R7 (11 → 13 of 13). The translation flow itself and formula pages are [미측정]. |
+| Shorts | 1–2 episodes: one Neon session. A series of 5 or more: Neon writes the series plan, then Hydrogen writes one script per episode. ffmpeg or another tool assembles the video, not the model. | [미측정] |
+| Engineering textbook solutions with code | Neon plans, Hydrogen writes solutions and code, the code is run to check every numeric answer, then Carbon reviews 2–4 problems per batch. | Implementation measured (R7): Neon 5/5 and Hydrogen 5/5. Adversarial review measured (R9): Carbon 4/4, Neon 3/4. Textbook solutions themselves are [미측정]. |
+
 Limits: small n (13, 40, 20, 8), synthetic corpora, one run per case, the app's thinking level cannot be set, timings are wall-clock estimates, and two graders (document identifiers, F12) were corrected during the rounds.
 
 ## Verdict rule v3 (2026-11-27)
