@@ -234,3 +234,22 @@ test('R13 H2 wrapped host cannot relax byte or line defaults',()=>{
  const host={version:'v',evidence:{source:'self',version:'v',max_write_bytes:'unlimited',max_write_lines:'unlimited'}};
  for(const content of ['x'.repeat(30000),'x\n'.repeat(400)]) assert.equal(cli('write_chunk_guard',{toolCall:{name:'write_to_file',args:{TargetFile:'x',CodeContent:content}},host}).status,1);
 });
+
+test('rule 17 defers worker effort and handoff to the existing contracts', () => {
+ const rule = read('rules/AGENTS.md').split('\n').find(line => line.startsWith('17. '));
+ assert.match(rule, /model-routing\.json/);
+ assert.doesNotMatch(rule, /thinking\s+`?(?:low|medium)/i);
+ assert.match(rule, /skills\/ulw\/SKILL\.md/);
+ assert.match(rule, /previous_interaction_id/);
+ assert.match(rule, /브리프/);
+ for (const item of ['scope', 'pins', 'receipts', 'unresolved', 'artifact']) {
+  assert.ok(rule.includes(item), 'compaction must preserve ' + item);
+ }
+ assert.ok(Buffer.byteLength(read('rules/AGENTS.md')) <= 16000);
+});
+
+test('the token-saving table includes the configured second-stage art role', () => {
+ const table = read('docs/model-routing.md').split('## 토큰 절감 수칙')[1].split('\n## ')[0];
+ assert.match(table, /pixel_art_fix/);
+ assert.ok(table.includes(routing.roles.pixel_art_fix.recommended_level));
+});

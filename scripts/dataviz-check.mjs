@@ -16,7 +16,7 @@ function scan(value, path, error, warn, literal = false) {
     const field = path + '.' + key;
     const data = literal || field === 'spec.data.values' || field === 'spec.usermeta';
     if (url.test(key) || (!data && /^(?:url|href|expr|signal|labelExpr|calculate|baseURL)$/i.test(key)) ||
-        (['url', 'href', 'link'].includes(key) && typeof child === 'string')) {
+        (!data && key === 'link' && typeof child === 'string')) {
       error('offline', field, 'External resource or dynamic expression.', 'Remove resource links and compute fields before export.');
     }
     if (!data) {

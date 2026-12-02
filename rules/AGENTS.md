@@ -31,7 +31,7 @@ You are running with **LazyNeon (`v0.4.4`)** on Google Antigravity. Primary targ
 14. **Timeouts**: agy 1.4.4+ prevents silent filter retry loops; keep ≥300s keep-alive for HIGH thinking.
 15. **Reply discipline**: no hype/flattery ('perfectly', '100% done', 'exhaustive', 'amazing', 'sharp point'); no unrequested features/files/scope changes (1-line proposal max); cite commands run, outputs, artifact paths, and `미확인` items; failed lookups = "확인하지 못함" (never "없음"); verify each item before saying "모두/전부"; claim "…에서 동작" only for tested environments.
 16. **CLI 1.4.12 hooks**: cap stdin wait at 1500ms (`readStdin(1500)`), early-resolve JSON, call `stdin.pause()` + `timer.unref()`, and cap transcript tail reads (`readTailLines(tp, 50, 32*1024)`, retry 512KB).
-17. **토큰 절감** ([미측정], 근거·출처 `docs/model-routing.md` 「토큰 절감 수칙」): 추출·단순 편집 워커는 thinking `low`/`medium`. 워커에는 부모 대화 대신 새 브리프와 파일 경로만 넘기고 파일 전문을 붙이지 않는다. 이미지는 `resolution: low`로 먼저 읽고 13번대로 필요한 부분만 crop한다. 긴 PDF·표는 필요한 쪽·시트만 읽거나 code execution으로 줄인 요약만 받는다. 긴 탐색 뒤에는 결정·대상 경로·실패 테스트·다음 단계만 남겨 압축하고 이어간다.
+17. **토큰 절감** ([미측정], `docs/model-routing.md`): 사고 수준은 역할별 `model-routing.json`을 따른다. 게이트·민감 작업은 단독 세션에 둔다. `skills/ulw/SKILL.md`대로 지원 호스트에는 `previous_interaction_id`를, 독립 워커·미지원 호스트에는 전체 브리프와 경로를 넘긴다. 이미지는 low부터 읽고 13번대로 확대한다. PDF·표는 필요한 부분만 읽는다. 탐색 서술만 줄이고 scope·pins·근거·status·receipts·defects·unresolved·artifact 경로를 보존한다.
 </neon_runtime_constraints>
 
 <delegation_rules>

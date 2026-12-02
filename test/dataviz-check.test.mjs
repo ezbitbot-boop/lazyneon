@@ -164,3 +164,200 @@ test('the bar length and bin edge must use the columns that were reconciled', ()
   frequency.layer[0].encoding.x2.field = frequency.usermeta.bin.start;
   assert.ok(codes(checkSpec(frequency)).includes('bin'));
 });
+
+test('raw chart and CSV counts one apart beyond the safe range cannot reconcile', () => {
+  const spec = chart();
+  spec.data.values = JSON.parse('[{"bucket":"A","count":9007199254740992,"status":"observed"}]');
+  const ref = parseReference('bucket,count,status\nA,9007199254740993,observed', '.csv');
+  assert.ok(checkSpec(spec, ref, {csv:true}).errors.length);
+  // A JSON reader can round either spelling before checkSpec receives the number.
+  assert.ok(checkSpec(spec).errors.length);
+});
+
+test('split integer totals retain the low digit across cancellation', () => {
+  const spec = chart();
+  spec.data.values = [{bucket:'A', count:1, status:'observed'}];
+  const ref = parseReference('bucket,count,status\nA,9007199254740993,observed\nA,-9007199254740992,observed', '.csv');
+  assert.deepEqual(checkSpec(spec, ref, {csv:true}).errors, []);
+  spec.data.values[0].count = 0;
+  assert.ok(codes(checkSpec(spec, ref, {csv:true})).includes('reference-total'));
+
+  const row = spec.data.values[0], max = Number.MAX_SAFE_INTEGER;
+  const parts = [max, 2, -max, -1].map(count => ({...row, count}));
+  assert.ok(codes(checkSpec(spec, parts)).includes('reference-total'));
+  row.count = 1;
+  assert.deepEqual(checkSpec(spec, parts).errors, []);
+});
+
+test('unsafe JSON ratio components cannot certify identical percentages', () => {
+  const spec = chart();
+  spec.usermeta.ratio = {numerator:'ok', denominator:'total', factor:100};
+  spec.data.values = [{bucket:'A', count:100, status:'observed', ok:2 ** 53, total:2 ** 53}];
+  const ref = parseReference('bucket,count,status,ok,total\nA,100,observed,9007199254740993,9007199254740993', '.csv');
+  assert.ok(checkSpec(spec, ref, {csv:true}).errors.length);
+});
+
+test('field references distinguish literal column names from nested Vega paths', () => {
+  const spec = chart(), key = 'm.n[0]';
+  spec.usermeta.valueField = key;
+  spec.encoding.x.field = key;
+  for (const row of spec.data.values) {
+    row[key] = row.count;
+    row.m = {n:[1000]};
+    delete row.count;
+  }
+  const ref = structuredClone(spec.data.values);
+  assert.ok(codes(checkSpec(spec, ref)).includes('field'));
+  spec.encoding.x.field = 'm\\.n\\[0\\]';
+  assert.deepEqual(checkSpec(spec, ref).errors, []);
+  assert.equal(spec.encoding.x.field, 'm\\.n\\[0\\]');
+  ref[0][key] = 1000;
+  assert.ok(codes(checkSpec(spec, ref)).includes('reference-total'));
+});
+
+test('format parsing and transforms cannot replace the checked source column', () => {
+  const spec = chart();
+  spec.data.format = {type:'json', parse:{count:'boolean'}};
+  assert.ok(codes(checkSpec(spec)).includes('view'));
+  spec.data.format = {type:'json'};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.layer = [{layer:[{mark:'bar', transform:[{calculate:'datum.bucket', as:'count'}]}]}];
+  delete spec.mark;
+  assert.ok(codes(checkSpec(spec)).includes('view'));
+});
+
+test('tooltip fields use the same static encoding checks in objects and arrays', () => {
+  const spec = chart(), normal = {field:'bucket', type:'nominal'};
+  for (const def of [{aggregate:'count', type:'quantitative'}, {field:'count', bin:true}]) {
+    for (const tooltip of [def, [normal, def]]) {
+      spec.encoding.tooltip = tooltip;
+      assert.ok(checkSpec(spec).errors.some(e => e.field.includes('tooltip')));
+    }
+  }
+  spec.encoding.tooltip = [normal, {field:'count', type:'quantitative'}];
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('literal link columns are allowed and URL values still fail offline checks', () => {
+  const spec = chart();
+  spec.data.values[0].link = 'seedling';
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.data.values[0].link = 'https://example.invalid/';
+  assert.ok(codes(checkSpec(spec)).includes('offline'));
+});
+
+test('unsupported dynamic view properties identify their layer path', () => {
+  const spec = chart();
+  for (const [key, value] of [['signals', [{name:'cutoff', value:1}]], ['selection', {brush:{type:'interval'}}]]) {
+    spec.layer = [{mark:'bar', [key]:value}];
+    delete spec.mark;
+    assert.ok(checkSpec(spec).errors.some(e => e.field === 'spec.layer[0].' + key));
+  }
+});
+
+test('a measure on a channel the mark ignores does not reconcile the drawing', () => {
+  const spec = chart();
+  spec.mark = 'point';
+  for (const row of spec.data.values) row.other = 100;
+  spec.encoding.x.field = 'other';
+  spec.encoding.text = {field:'count', type:'quantitative'};
+  assert.ok(codes(checkSpec(spec)).includes('value-field'));
+});
+
+test('pixel endpoints, offsets and fixed lengths cannot stretch a zero bar', () => {
+  for (const channel of ['x', 'y']) {
+    const length = channel === 'x' ? 'width' : 'height';
+    for (const prop of [channel + '2', channel + 'Offset', channel + '2Offset', length]) {
+      for (const location of ['mark', 'bar', 'generic']) {
+        const spec = chart();
+        if (channel === 'y') [spec.encoding.x, spec.encoding.y] = [spec.encoding.y, spec.encoding.x];
+        const mark = {type:'bar'};
+        if (location === 'mark') mark[prop] = 60;
+        else spec.config = {[location === 'bar' ? 'bar' : 'mark']:{[prop]:60}};
+        spec.layer = [{layer:[{mark}]}];
+        delete spec.mark;
+        assert.ok(codes(checkSpec(spec)).includes('bar-zero'), [channel, prop, location].join(' '));
+      }
+    }
+  }
+  const spec = chart();
+  spec.mark = {type:'bar', height:12};
+  spec.encoding.x2 = {datum:0};
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('only provable zero domains and shared position scales pass', () => {
+  const spec = chart();
+  spec.config = {scale:{zero:false}};
+  assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+  spec.encoding.x.scale = {zero:true};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.encoding.x.scale = {zero:false, domain:{unionWith:[0]}};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  for (const scale of [{zero:false, domain:{unionWith:[2]}}, {domainMin:1, domain:{unionWith:[0]}}, {type:'threshold'}, {rangeMin:60}]) {
+    spec.encoding.x.scale = scale;
+    assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+  }
+  delete spec.config;
+  delete spec.encoding.x.scale;
+  spec.layer = [{mark:'bar'}, {mark:'point', encoding:{x:{...spec.encoding.x, scale:{domainMin:2}}}}];
+  delete spec.mark;
+  assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+});
+
+test('blend modes that depend on backdrop pixels cannot certify contrast', () => {
+  for (const group of ['mark', 'bar']) {
+    const spec = chart();
+    spec.config = {[group]:{blend:'screen'}};
+    assert.ok(codes(checkSpec(spec)).includes('contrast'));
+  }
+  const spec = chart();
+  spec.mark = {type:'bar', blend:'multiply'};
+  assert.ok(codes(checkSpec(spec)).includes('contrast'));
+});
+
+test('contrast follows the encoded color when it overrides a mark default', () => {
+  const spec = chart();
+  spec.config = {mark:{color:'#fff'}};
+  spec.encoding.color = {value:'#0072b2'};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.encoding.color.value = '#fff';
+  assert.ok(codes(checkSpec(spec)).includes('contrast'));
+});
+
+test('a chart-level view fill is the backdrop for mark contrast', () => {
+  const spec = chart();
+  spec.view = {fill:'#0072b2'};
+  assert.ok(codes(checkSpec(spec)).includes('contrast'));
+});
+
+test('an explicit bar fill supplies the visible ink over the generic color', () => {
+  const spec = chart();
+  spec.encoding.color = {value:'#fff'};
+  spec.encoding.fill = {value:'#0072b2'};
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('a superseded color encoding cannot stand in for a measured field', () => {
+  const spec = chart();
+  spec.mark = 'point';
+  spec.encoding.x = {field:'bucket', type:'nominal'};
+  spec.encoding.color = {field:'count', type:'quantitative', scale:{range:['#0072b2']}};
+  spec.encoding.fill = {value:'#0072b2'};
+  assert.ok(codes(checkSpec(spec)).includes('value-field'));
+});
+
+test('omitting the length channel type cannot bypass a configured endpoint', () => {
+  const spec = chart();
+  delete spec.encoding.x.type;
+  spec.config = {bar:{x2:60}};
+  assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+});
+
+test('ambiguous length scale overrides cannot establish a zero baseline', () => {
+  const spec = chart();
+  for (const scale of [false, {zero:0}, {zero:false, domain:{unionWith:[0], param:'selection'}}]) {
+    spec.encoding.x.scale = scale;
+    assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+  }
+});

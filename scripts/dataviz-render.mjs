@@ -38,6 +38,34 @@ function chartScripts(dir) {
 </script>`].join('\n');
 }
 
+function tableMarkup(rows) {
+  const counts = new Map();
+  let cells = 0;
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      cells++;
+    }
+  }
+  // Once a rectangular table would more than double the number of cells,
+  // keep common columns aligned and label each row's remaining values in place.
+  const sparse = rows.length * counts.size > 2 * cells;
+  const fields = [...counts.keys()].filter(key => !sparse || counts.get(key) === rows.length);
+  const valueText = value => html(value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : value);
+  const headings = fields.map(key => '<th scope="col">' + html(key) + '</th>').join('') +
+    (sparse ? '<th scope="col">추가 열</th>' : '');
+  const body = rows.map(row => {
+    const values = fields.map(key => '<td>' + valueText(Object.hasOwn(row, key) ? row[key] : null) + '</td>');
+    if (sparse) {
+      const extras = Object.entries(row).filter(([key]) => counts.get(key) < rows.length);
+      values.push('<td><dl>' + extras.map(([key, value]) =>
+        '<dt>' + html(key) + '</dt><dd>' + valueText(value) + '</dd>').join('') + '</dl></td>');
+    }
+    return '<tr>' + values.join('') + '</tr>';
+  }).join('\n');
+  return '<table><caption>데이터 표</caption><thead><tr>' + headings + '</tr></thead>\n<tbody>' + body + '</tbody></table>';
+}
+
 export function renderHTML(spec, vegaDir) {
   const {errors} = checkSpec(spec);
   if (errors.length) throw new Error(errors.map(e => `${e.rule} (${e.field}): ${e.message} ${e.fix}`).join('\n'));
@@ -46,12 +74,6 @@ export function renderHTML(spec, vegaDir) {
   const title = (Array.isArray(titleText) ? titleText.join(' ') : titleText) || valueField;
   const rows = spec.data.values;
   const description = spec.description || `${period} (${timezone})의 ${valueField} 값 ${rows.length}개를 ${unit} 단위로 표시한다.`;
-  const fields = [...new Set(rows.flatMap(Object.keys))];
-  const headings = fields.map(k => '<th scope="col">' + html(k) + '</th>').join('');
-  const body = rows.map(row => '<tr>' + fields.map(k => {
-    const value = Object.hasOwn(row, k) ? row[k] : null;
-    return '<td>' + html(value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : value) + '</td>';
-  }).join('') + '</tr>').join('\n');
   const policy = "default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; " +
     (vegaDir ? "script-src 'unsafe-inline' 'unsafe-eval'" : "script-src 'none'");
   return `<!doctype html>
@@ -73,8 +95,7 @@ td, th { padding: .35rem .75rem; border-bottom: 1px solid currentColor; text-ali
 <p>출처 ${html(source)} · 단위 ${html(unit)} · 집계 ${html(aggregation)}<br>기간 ${html(period)} (${html(timezone)})</p>
 ${vegaDir ? '<div class="scroll" id="chart" aria-describedby="description"></div>' : ''}
 <div class="scroll" role="region" aria-label="데이터 표" tabindex="0">
-<table><caption>데이터 표</caption><thead><tr>${headings}</tr></thead>
-<tbody>${body}</tbody></table></div>
+${tableMarkup(rows)}</div>
 </main>
 <script type="application/json" id="spec">${scriptJSON(spec)}</script>
 ${vegaDir ? chartScripts(vegaDir) : ''}
