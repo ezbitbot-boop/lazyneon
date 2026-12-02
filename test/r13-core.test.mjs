@@ -159,6 +159,77 @@ test('R13 H1 mixed receipts fail the public CLI',t=>{
  fs.writeFileSync(path.join(d,'report.json'),JSON.stringify({status:'complete',scope:['a'],unresolved:[],defects:[],artifact:'report',receipts:[r,{...r,id:'missing',log:'missing'}]}));
  fs.writeFileSync(path.join(d,'parent.json'),JSON.stringify([r]));assert.equal(cli('worker-contract',{},d,['report.json','parent.json']).status,1);
 });
+test('the worker CLI still refuses a matched Jest failure summary with exit code zero', t=>{
+ const d=temp(t);
+ fs.writeFileSync(path.join(d,'report'),'implementation report');
+ const receipt={id:'jest',command:'npm test',exit_code:0,output:'Tests: 1 failed, 12 passed, 13 total',log:'jest.log'};
+ fs.writeFileSync(path.join(d,receipt.log),receipt.output);
+ fs.writeFileSync(path.join(d,'report.json'),JSON.stringify({
+  status:'complete',scope:['a'],unresolved:[],defects:[],artifact:'report',receipts:[receipt],
+ }));
+ fs.writeFileSync(path.join(d,'parent.json'),JSON.stringify([receipt]));
+ const result=cli('worker-contract',{},d,['report.json','parent.json']);
+ assert.equal(result.status,1,result.stderr || result.stdout);
+ assert.equal(JSON.parse(result.stdout).acceptance,'partial');
+});
+test('the worker CLI checks every parent receipt, including checks not claimed by the worker', t=>{
+ const d=temp(t);
+ fs.writeFileSync(path.join(d,'report'),'implementation report');
+ const lint={id:'lint',command:'npm run lint',exit_code:0,output:'lint passed',log:'lint.log'};
+ const tests={id:'tests',command:'npm test',exit_code:0,output:'tests passed',log:'test.log'};
+ fs.writeFileSync(path.join(d,lint.log),lint.output);
+ const report={status:'complete',scope:['a'],unresolved:[],defects:[],artifact:'report'};
+ for(const [claims,exit_code,output,status,acceptance] of [
+  [[],0,'tests passed',1,'needs_reproduction'],
+  [[lint],0,'Passed: 12\nFailures: 0',0,'reviewed'],
+  [[lint],1,'compilation stopped',1,'partial'],
+ ]){
+  fs.writeFileSync(path.join(d,'report.json'),JSON.stringify({...report,receipts:claims}));
+  fs.writeFileSync(path.join(d,tests.log),output);
+  fs.writeFileSync(path.join(d,'parent.json'),JSON.stringify([{...tests,exit_code,output},lint]));
+  const result=cli('worker-contract',{},d,['report.json','parent.json']);
+  assert.equal(result.status,status,result.stderr || result.stdout);
+  assert.equal(JSON.parse(result.stdout).acceptance,acceptance);
+ }
+});
+test('the worker CLI refuses duplicate receipt IDs on either side of the handoff', t=>{
+ const d=temp(t);
+ fs.writeFileSync(path.join(d,'report'),'implementation report');
+ fs.writeFileSync(path.join(d,'lint.log'),'lint passed');
+ fs.writeFileSync(path.join(d,'tests.log'),'tests passed');
+ const lint={id:'check',command:'npm run lint',exit_code:0,output:'lint passed',log:'lint.log'};
+ const tests={id:'check',command:'npm test',exit_code:0,output:'tests passed',log:'tests.log'};
+ const report={status:'complete',scope:['a'],unresolved:[],defects:[],artifact:'report'};
+ for(const [claims,observations,source] of [[[lint],[lint,tests],'parent'],[[lint,lint],[lint],'worker']]){
+  fs.writeFileSync(path.join(d,'report.json'),JSON.stringify({...report,receipts:claims}));
+  fs.writeFileSync(path.join(d,'parent.json'),JSON.stringify(observations));
+  const result=cli('worker-contract',{},d,['report.json','parent.json']);
+  assert.equal(result.status,1,result.stdout);
+  const {acceptance,receipt_errors}=JSON.parse(result.stdout);
+  assert.equal(acceptance,'needs_reproduction');
+  assert.deepEqual(receipt_errors,[{source,id:'check',reason:'duplicate_id'}]);
+ }
+});
+test('the worker CLI preserves the handoff with invalid parent evidence', t=>{
+ const d=temp(t);
+ fs.writeFileSync(path.join(d,'report'),'implementation report');
+ fs.writeFileSync(path.join(d,'lint.log'),'lint passed');
+ const lint={id:'lint',command:'npm run lint',exit_code:0,output:'lint passed',log:'lint.log'};
+ const tests={id:'tests',command:'npm test',exit_code:0,output:'tests passed',log:'missing.log'};
+ fs.writeFileSync(path.join(d,'report.json'),JSON.stringify({
+  status:'complete',scope:['a'],unresolved:['check rendering'],defects:[],artifact:'report',receipts:[lint],
+ }));
+ for(const [batch,id,reason] of [[[lint,tests],'tests','invalid_receipt_or_log'],[null,null,'invalid_batch']]){
+  fs.writeFileSync(path.join(d,'parent.json'),JSON.stringify(batch));
+  const result=cli('worker-contract',{},d,['report.json','parent.json']);
+  assert.equal(result.status,1,result.stdout);
+  const {acceptance,artifact:full,unresolved,receipt_errors}=JSON.parse(result.stdout);
+  assert.equal(acceptance,'needs_reproduction');
+  assert.equal(fs.readFileSync(full.path,'utf8'),'implementation report');
+  assert.deepEqual(unresolved,['check rendering']);
+  assert.deepEqual(receipt_errors,[{source:'parent',id,reason}]);
+ }
+});
 test('R13 H2 wrapped host cannot relax byte or line defaults',()=>{
  const host={version:'v',evidence:{source:'self',version:'v',max_write_bytes:'unlimited',max_write_lines:'unlimited'}};
  for(const content of ['x'.repeat(30000),'x\n'.repeat(400)]) assert.equal(cli('write_chunk_guard',{toolCall:{name:'write_to_file',args:{TargetFile:'x',CodeContent:content}},host}).status,1);
