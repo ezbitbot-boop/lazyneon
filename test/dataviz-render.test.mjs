@@ -92,3 +92,19 @@ test('renderer CLI writes the fallback and preserves output on missing bundles o
   assert.match(blocked.stderr, /offline/);
   assert.equal(readFileSync(output, 'utf8'), page);
 });
+
+test('sparse rows retain every original value without a quadratic HTML table', () => {
+  const spec = load('horizontal-bar');
+  spec.data.values = Array.from({length:250}, (_, i) => ({
+    화단:'row-' + i, 발아:i, 상태:'observed', ['note<' + i + '>']:'extra&' + i
+  }));
+  const page = renderHTML(spec);
+  assert.deepEqual(tableSpec(page), spec);
+  const table = page.match(/<table>[\s\S]*?<\/table>/)[0];
+  assert.equal((table.match(/<tr>/g) ?? []).length, 251);
+  assert.ok((table.match(/<td>/g) ?? []).length <= 5 * spec.data.values.length);
+  for (let i = 0; i < spec.data.values.length; i++) {
+    assert.ok(table.includes('note&lt;' + i + '&gt;'));
+    assert.ok(table.includes('extra&amp;' + i));
+  }
+});

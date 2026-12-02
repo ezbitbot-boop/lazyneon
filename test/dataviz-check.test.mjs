@@ -304,3 +304,45 @@ test('only provable zero domains and shared position scales pass', () => {
   delete spec.mark;
   assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
 });
+
+test('blend modes that depend on backdrop pixels cannot certify contrast', () => {
+  for (const group of ['mark', 'bar']) {
+    const spec = chart();
+    spec.config = {[group]:{blend:'screen'}};
+    assert.ok(codes(checkSpec(spec)).includes('contrast'));
+  }
+  const spec = chart();
+  spec.mark = {type:'bar', blend:'multiply'};
+  assert.ok(codes(checkSpec(spec)).includes('contrast'));
+});
+
+test('contrast follows the encoded color when it overrides a mark default', () => {
+  const spec = chart();
+  spec.config = {mark:{color:'#fff'}};
+  spec.encoding.color = {value:'#0072b2'};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.encoding.color.value = '#fff';
+  assert.ok(codes(checkSpec(spec)).includes('contrast'));
+});
+
+test('a chart-level view fill is the backdrop for mark contrast', () => {
+  const spec = chart();
+  spec.view = {fill:'#0072b2'};
+  assert.ok(codes(checkSpec(spec)).includes('contrast'));
+});
+
+test('an explicit bar fill supplies the visible ink over the generic color', () => {
+  const spec = chart();
+  spec.encoding.color = {value:'#fff'};
+  spec.encoding.fill = {value:'#0072b2'};
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('a superseded color encoding cannot stand in for a measured field', () => {
+  const spec = chart();
+  spec.mark = 'point';
+  spec.encoding.x = {field:'bucket', type:'nominal'};
+  spec.encoding.color = {field:'count', type:'quantitative', scale:{range:['#0072b2']}};
+  spec.encoding.fill = {value:'#0072b2'};
+  assert.ok(codes(checkSpec(spec)).includes('value-field'));
+});

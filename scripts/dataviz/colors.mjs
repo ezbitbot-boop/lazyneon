@@ -24,23 +24,44 @@ function luminance(css) {
   }, 0);
 }
 
+export function primaryPaint({type, mark}, config) {
+  // The export theme marks points as filled in both themes.
+  const filled = mark.filled ?? config[type]?.filled ?? (type === 'point' ? true : config.mark?.filled) ?? (type !== 'line');
+  return filled ? 'fill' : 'stroke';
+}
+
 function markColors(view, config, defaults) {
   const {mark, type, encoding} = view;
-  const colors = [];
-  for (const channel of ['fill', 'stroke', 'color']) {
-    const def = encoding[channel];
-    if (def?.field) {
-      const range = def.scale?.range;
-      colors.push(...(Array.isArray(range) && range.length ? range : [undefined]));
-    } else if (def) colors.push(def.value);
-    const literal = mark[channel] ?? config[type]?.[channel] ?? config.mark?.[channel];
-    if (literal !== undefined) colors.push(literal);
+  const property = key => mark[key] ?? config[type]?.[key] ?? defaults[type]?.[key] ?? config.mark?.[key] ?? defaults.mark[key];
+  const primary = primaryPaint(view, config);
+  function encoded(def) {
+    if (!def.field) return [def.value];
+    const range = def.scale?.range;
+    return Array.isArray(range) && range.length ? range : [undefined];
   }
-  return colors.length ? colors : [defaults[type]?.color ?? defaults.mark.color];
+  const colors = [];
+  for (const channel of ['fill', 'stroke']) {
+    if (encoding[channel]) colors.push(...encoded(encoding[channel]));
+    else if (property(channel) !== undefined) {
+      colors.push(property(channel));
+      // A generic encoding and a configured fill/stroke can both contribute
+      // depending on which mark properties the compiler materializes.
+      if (channel === primary && encoding.color) colors.push(...encoded(encoding.color));
+    } else if (channel === primary) {
+      colors.push(...(encoding.color ? encoded(encoding.color) : [property('color')]));
+    }
+  }
+  return colors;
 }
 
 export function checkColors(spec, views, error) {
   const config = spec.config ?? {};
+  for (const {type, mark, path} of views) {
+    const blend = mark.blend ?? config[type]?.blend ?? config.mark?.blend;
+    if (blend !== undefined && !['normal', 'source-over'].includes(blend)) {
+      error('contrast', path + '.mark.blend', 'Blend mode changes the effective color.', 'Use normal compositing for measured marks.');
+    }
+  }
   for (const dark of [false, true]) {
     const defaults = themeConfig(dark);
     const background = spec.background ?? config.background ?? defaults.background;
@@ -54,7 +75,7 @@ export function checkColors(spec, views, error) {
           'Use opaque #RGB or #RRGGBB foreground and background colors that meet the threshold.');
       }
     }
-    const plot = config.view?.fill ?? background;
+    const plot = spec.view?.fill ?? config.view?.fill ?? background;
     for (const [key, group] of Object.entries(config)) {
       if (/^(axis|legend|title|style)/.test(key) && group && typeof group === 'object') {
         for (const [prop, value] of Object.entries(group)) {

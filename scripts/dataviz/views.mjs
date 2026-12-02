@@ -1,3 +1,5 @@
+import {primaryPaint} from './colors.mjs';
+
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const marks = new Set(['bar', 'line', 'point', 'circle', 'square', 'rect', 'text', 'tick']);
 const colorChannels = ['color', 'fill', 'stroke'];
@@ -155,8 +157,12 @@ export function checkViews(spec, error, warn) {
       .map(v => v.encoding[channel]?.axis?.orient ?? (channel === 'x' ? 'bottom' : 'left')));
     if (sides.size > 1) error('dual-axis', 'encoding.' + channel + '.axis.orient', 'Layers place axes on opposing sides.', 'Use one shared axis or separate charts.');
   }
-  if (!views.some(({type, encoding}) => {
-    const drawn = ['x', 'y', ...colorChannels];
+  if (!views.some(view => {
+    const {type, encoding, mark} = view;
+    const config = spec.config ?? {};
+    const paint = primaryPaint(view, config);
+    const drawn = ['x', 'y', 'fill', 'stroke'];
+    if (!(encoding[paint] || mark[paint] || config[type]?.[paint] || config.mark?.[paint])) drawn.push('color');
     if (type === 'text') drawn.push('text');
     if (type === 'point') drawn.push('shape');
     if (type !== 'rect') drawn.push('size');
