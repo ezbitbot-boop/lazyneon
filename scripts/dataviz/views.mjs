@@ -2,6 +2,30 @@ const record = value => value && typeof value === 'object' && !Array.isArray(val
 const marks = new Set(['bar', 'line', 'point', 'circle', 'square', 'rect', 'text', 'tick']);
 const colorChannels = ['color', 'fill', 'stroke'];
 
+// Metadata and reference headers name literal columns. Vega field definitions use
+// path syntax. Only an escaped single-column path can be reconciled with that table.
+function checkedDefinition(def, channel, path, rows, error) {
+  if (channel === 'tooltip' && def === null) return null;
+  if (!record(def) || ['condition', 'aggregate', 'timeUnit', 'stack'].some(k => def[k] != null) ||
+      ['field', 'datum', 'value'].filter(k => Object.hasOwn(def, k)).length !== 1 ||
+      (channel === 'tooltip' && def.bin)) {
+    error('encoding', path, 'Unsupported computed or ambiguous channel.', 'Encode a materialized field or a constant.');
+    return {};
+  }
+  if (!Object.hasOwn(def, 'field')) return def;
+  if (typeof def.field !== 'string' || !/^(?:[^.[\]\\]|\\[.[\]])+$/u.test(def.field)) {
+    error('field', path, 'Expected a flat column reference.', 'Materialize nested paths or escape literal dots and brackets in the encoding.');
+    return {};
+  }
+  const field = def.field.replace(/\\([.[\]])/gu, '$1');
+  if (!rows.length || rows.some(row => !Object.hasOwn(row, field))) {
+    error('field', path, 'Encoded column is absent.', 'Use a field present on every row.');
+  } else if (def.type === 'quantitative' && rows.some(row => row[field] !== null && !Number.isFinite(row[field]))) {
+    error('field', path, 'Quantitative field contains a nonnumeric value.', 'Use numbers or explicit null with collection status.');
+  }
+  return {...def, field};
+}
+
 function axisChecks(view, channel, def, rows, meta, error, warn) {
   const {type, path, encoding} = view;
   const field = path + '.encoding.' + channel;
@@ -48,14 +72,21 @@ export function checkViews(spec, error, warn) {
   const views = [];
   const rows = (Array.isArray(spec.data?.values) ? spec.data.values : []).filter(record);
   const meta = spec.usermeta ?? {};
+  const format = spec.data?.format;
+  if (format !== undefined && (!record(format) || (format.type !== undefined && format.type !== 'json') ||
+      Object.keys(format).some(k => k !== 'type'))) {
+    error('view', 'spec.data.format', 'Input formatting can change the displayed table.', 'Materialize parsed values in the inline JSON rows.');
+  }
   function visit(node, path, inherited) {
     if (!record(node)) {
       error('view', path, 'Expected a chart object.', 'Use a unit chart or layers sharing one table.');
       return;
     }
     const encoding = {...inherited, ...node.encoding};
-    if ((node !== spec && node.data !== undefined) || ['transform', 'facet', 'repeat', 'concat', 'vconcat', 'hconcat', 'params', 'datasets'].some(k => k in node)) {
-      error('view', path, 'The displayed rows cannot be reconciled with the inline table.', 'Materialize the displayed rows and use a unit or shared-data layer spec.');
+    const unsupported = ['transform', 'facet', 'repeat', 'concat', 'vconcat', 'hconcat', 'params', 'datasets', 'signals', 'selection'];
+    if (node !== spec) unsupported.push('data', 'config');
+    for (const key of unsupported.filter(k => k in node)) {
+      error('view', path + '.' + key, 'The displayed rows cannot be reconciled with the inline table.', 'Materialize the displayed rows and use a unit or shared-data layer spec.');
     }
     for (const guide of ['axis', 'scale']) {
       if (['x', 'y'].some(k => node.resolve?.[guide]?.[k] === 'independent')) error('dual-axis', path + '.resolve.' + guide, 'Independent position axes.', 'Split different scales into separate charts.');
@@ -65,6 +96,12 @@ export function checkViews(spec, error, warn) {
       return;
     }
     const mark = typeof node.mark === 'string' ? {type: node.mark} : node.mark ?? {};
+    for (const [channel, def] of Object.entries(encoding)) {
+      const field = path + '.encoding.' + channel;
+      encoding[channel] = channel === 'tooltip' && Array.isArray(def)
+        ? def.map((item, i) => checkedDefinition(item, channel, field + '[' + i + ']', rows, error))
+        : checkedDefinition(def, channel, field, rows, error);
+    }
     const view = {type: mark.type, mark, encoding, path};
     views.push(view);
     if (!marks.has(mark.type) || ['z', 'z2', 'depth'].some(key => key in encoding || key in Object(mark))) {
@@ -74,14 +111,9 @@ export function checkViews(spec, error, warn) {
     for (const [channel, def] of Object.entries(encoding)) {
       if (channel === 'tooltip') continue;
       const field = path + '.encoding.' + channel;
-      if (!record(def) || !['x', 'x2', 'y', 'y2', 'size', 'shape', 'text', ...colorChannels].includes(channel) ||
-          ['condition', 'aggregate', 'timeUnit', 'stack'].some(k => def[k] != null)) {
+      if (!['x', 'x2', 'y', 'y2', 'size', 'shape', 'text', ...colorChannels].includes(channel)) {
         error('encoding', field, 'Unsupported computed channel.', 'Encode a materialized field or a constant.');
         continue;
-      }
-      if (def.field !== undefined && (!rows.length || rows.some(row => !Object.hasOwn(row, def.field)))) error('field', field, 'Encoded column is absent.', 'Use a field present on every row.');
-      if (def.type === 'quantitative' && def.field && rows.some(row => row[def.field] !== null && !Number.isFinite(row[def.field]))) {
-        error('field', field, 'Quantitative field contains a nonnumeric value.', 'Use numbers or explicit null with collection status.');
       }
       if (def.bin && !(def.bin === 'binned' && meta.bin?.start === def.field && encoding[channel + '2']?.field === meta.bin?.end)) {
         error('bin', field, 'Encoding does not use the declared bin limits.', 'Use pre-binned start and end columns with the [) contract.');
@@ -95,7 +127,14 @@ export function checkViews(spec, error, warn) {
       .map(v => v.encoding[channel]?.axis?.orient ?? (channel === 'x' ? 'bottom' : 'left')));
     if (sides.size > 1) error('dual-axis', 'encoding.' + channel + '.axis.orient', 'Layers place axes on opposing sides.', 'Use one shared axis or separate charts.');
   }
-  if (!views.some(v => Object.entries(v.encoding).some(([k, d]) => k !== 'tooltip' && d?.field === meta.valueField))) {
+  if (!views.some(({type, encoding}) => {
+    const drawn = ['x', 'y', ...colorChannels];
+    if (type === 'text') drawn.push('text');
+    if (type === 'point') drawn.push('shape');
+    if (type !== 'rect') drawn.push('size');
+    if (type === 'bar' || type === 'rect') drawn.push('x2', 'y2');
+    return drawn.some(channel => encoding[channel]?.field === meta.valueField);
+  })) {
     error('value-field', 'usermeta.valueField', 'The checked measure is not drawn.', 'Map the displayed measure to its actual column.');
   }
   for (const view of views) {

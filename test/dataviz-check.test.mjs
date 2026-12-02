@@ -196,3 +196,70 @@ test('unsafe JSON ratio components cannot certify identical percentages', () => 
   const ref = parseReference('bucket,count,status,ok,total\nA,100,observed,9007199254740993,9007199254740993', '.csv');
   assert.ok(checkSpec(spec, ref, {csv:true}).errors.length);
 });
+
+test('field references distinguish literal column names from nested Vega paths', () => {
+  const spec = chart(), key = 'm.n[0]';
+  spec.usermeta.valueField = key;
+  spec.encoding.x.field = key;
+  for (const row of spec.data.values) {
+    row[key] = row.count;
+    row.m = {n:[1000]};
+    delete row.count;
+  }
+  const ref = structuredClone(spec.data.values);
+  assert.ok(codes(checkSpec(spec, ref)).includes('field'));
+  spec.encoding.x.field = 'm\\.n\\[0\\]';
+  assert.deepEqual(checkSpec(spec, ref).errors, []);
+  assert.equal(spec.encoding.x.field, 'm\\.n\\[0\\]');
+  ref[0][key] = 1000;
+  assert.ok(codes(checkSpec(spec, ref)).includes('reference-total'));
+});
+
+test('format parsing and transforms cannot replace the checked source column', () => {
+  const spec = chart();
+  spec.data.format = {type:'json', parse:{count:'boolean'}};
+  assert.ok(codes(checkSpec(spec)).includes('view'));
+  spec.data.format = {type:'json'};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.layer = [{layer:[{mark:'bar', transform:[{calculate:'datum.bucket', as:'count'}]}]}];
+  delete spec.mark;
+  assert.ok(codes(checkSpec(spec)).includes('view'));
+});
+
+test('tooltip fields use the same static encoding checks in objects and arrays', () => {
+  const spec = chart(), normal = {field:'bucket', type:'nominal'};
+  for (const def of [{aggregate:'count', type:'quantitative'}, {field:'count', bin:true}]) {
+    for (const tooltip of [def, [normal, def]]) {
+      spec.encoding.tooltip = tooltip;
+      assert.ok(checkSpec(spec).errors.some(e => e.field.includes('tooltip')));
+    }
+  }
+  spec.encoding.tooltip = [normal, {field:'count', type:'quantitative'}];
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('literal link columns are allowed and URL values still fail offline checks', () => {
+  const spec = chart();
+  spec.data.values[0].link = 'seedling';
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.data.values[0].link = 'https://example.invalid/';
+  assert.ok(codes(checkSpec(spec)).includes('offline'));
+});
+
+test('unsupported dynamic view properties identify their layer path', () => {
+  const spec = chart();
+  for (const [key, value] of [['signals', [{name:'cutoff', value:1}]], ['selection', {brush:{type:'interval'}}]]) {
+    spec.layer = [{mark:'bar', [key]:value}];
+    delete spec.mark;
+    assert.ok(checkSpec(spec).errors.some(e => e.field === 'spec.layer[0].' + key));
+  }
+});
+
+test('a measure on a channel the mark ignores does not reconcile the drawing', () => {
+  const spec = chart();
+  spec.mark = 'point';
+  for (const row of spec.data.values) row.other = 100;
+  spec.encoding.x.field = 'other';
+  spec.encoding.text = {field:'count', type:'quantitative'};
+  assert.ok(codes(checkSpec(spec)).includes('value-field'));
+});
