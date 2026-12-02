@@ -33,13 +33,15 @@ function checkBarScale(def, defaults, rows, measure, field, error) {
   const {domain, domainMin, domainMax} = scale;
   const fixed = Array.isArray(domain) && domain.length >= 2 && domain.every(Number.isFinite);
   const union = domain?.unionWith;
-  const extended = Array.isArray(union) && union.length > 0 && union.every(Number.isFinite);
-  const min = domainMin ?? (fixed ? Math.min(...domain) : undefined);
-  const max = domainMax ?? (fixed ? Math.max(...domain) : undefined);
+  const extended = Array.isArray(union) && union.length > 0 && union.every(Number.isFinite) && Object.keys(domain).length === 1;
+  const min = domainMin ?? (fixed ? domain.reduce((a, b) => Math.min(a, b)) : undefined);
+  const max = domainMax ?? (fixed ? domain.reduce((a, b) => Math.max(a, b)) : undefined);
   const explicitZero = min === 0 || max === 0 || (min < 0 && max > 0) ||
     (extended && union.some(v => v <= 0) && union.some(v => v >= 0));
   const customRange = ['range', 'rangeMin', 'rangeMax'].some(k => k in scale);
-  if (def.scale === null || customRange || (scale.type && !['linear', 'sqrt', 'pow', 'symlog'].includes(scale.type)) ||
+  if ((def.scale !== undefined && !record(def.scale)) || customRange ||
+      (scale.type !== undefined && !['linear', 'sqrt', 'pow', 'symlog'].includes(scale.type)) ||
+      (scale.zero !== undefined && typeof scale.zero !== 'boolean') ||
       (scale.zero === false && !explicitZero) || (domain !== undefined && !fixed && !extended) ||
       [domainMin, domainMax].some(v => v !== undefined && !Number.isFinite(v)) || min > 0 || max < 0) {
     error('bar-zero', field, 'Length scale does not guarantee a zero baseline.', 'Use a continuous scale with a domain including zero and its default position range.');
@@ -139,6 +141,9 @@ export function checkViews(spec, error, warn) {
         error('bin', field, 'Encoding does not use the declared bin limits.', 'Use pre-binned start and end columns with the [) contract.');
       }
       axisChecks(view, channel, def, rows, meta, bar, barAxes, error, warn);
+    }
+    if (view.type === 'bar' && !barAxes.get('x').has(view) && !barAxes.get('y').has(view)) {
+      error('bar-zero', path + '.encoding', 'Cannot identify the bar length scale.', 'Declare a quantitative x or y length channel for the checked measure.');
     }
   }
   visit(spec, 'spec', {});

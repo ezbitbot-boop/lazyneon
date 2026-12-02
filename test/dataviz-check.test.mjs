@@ -346,3 +346,18 @@ test('a superseded color encoding cannot stand in for a measured field', () => {
   spec.encoding.fill = {value:'#0072b2'};
   assert.ok(codes(checkSpec(spec)).includes('value-field'));
 });
+
+test('omitting the length channel type cannot bypass a configured endpoint', () => {
+  const spec = chart();
+  delete spec.encoding.x.type;
+  spec.config = {bar:{x2:60}};
+  assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+});
+
+test('ambiguous length scale overrides cannot establish a zero baseline', () => {
+  const spec = chart();
+  for (const scale of [false, {zero:0}, {zero:false, domain:{unionWith:[0], param:'selection'}}]) {
+    spec.encoding.x.scale = scale;
+    assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+  }
+});
