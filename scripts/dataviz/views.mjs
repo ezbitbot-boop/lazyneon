@@ -26,7 +26,28 @@ function checkedDefinition(def, channel, path, rows, error) {
   return {...def, field};
 }
 
-function axisChecks(view, channel, def, rows, meta, error, warn) {
+function checkBarScale(def, defaults, rows, measure, field, error) {
+  const scale = {...defaults, ...def.scale};
+  const {domain, domainMin, domainMax} = scale;
+  const fixed = Array.isArray(domain) && domain.length >= 2 && domain.every(Number.isFinite);
+  const union = domain?.unionWith;
+  const extended = Array.isArray(union) && union.length > 0 && union.every(Number.isFinite);
+  const min = domainMin ?? (fixed ? Math.min(...domain) : undefined);
+  const max = domainMax ?? (fixed ? Math.max(...domain) : undefined);
+  const explicitZero = min === 0 || max === 0 || (min < 0 && max > 0) ||
+    (extended && union.some(v => v <= 0) && union.some(v => v >= 0));
+  const customRange = ['range', 'rangeMin', 'rangeMax'].some(k => k in scale);
+  if (def.scale === null || customRange || (scale.type && !['linear', 'sqrt', 'pow', 'symlog'].includes(scale.type)) ||
+      (scale.zero === false && !explicitZero) || (domain !== undefined && !fixed && !extended) ||
+      [domainMin, domainMax].some(v => v !== undefined && !Number.isFinite(v)) || min > 0 || max < 0) {
+    error('bar-zero', field, 'Length scale does not guarantee a zero baseline.', 'Use a continuous scale with a domain including zero and its default position range.');
+  }
+  if (rows.some(row => Number.isFinite(row[measure]) && (row[measure] < min || row[measure] > max))) {
+    error('bar-domain', field, 'The fixed axis cuts off a bar.', 'Extend the domain to the full measured range.');
+  }
+}
+
+function axisChecks(view, channel, def, rows, meta, bar, barAxes, error, warn) {
   const {type, path, encoding} = view;
   const field = path + '.encoding.' + channel;
   const scale = def.scale ?? {};
@@ -48,28 +69,24 @@ function axisChecks(view, channel, def, rows, meta, error, warn) {
   if (def.type !== 'quantitative') return;
   const other = encoding[channel === 'x' ? 'y' : 'x'];
   if (other?.type === 'quantitative' && other.field !== meta.bin?.start) {
-    const lengthChannel = view.mark.orient === 'horizontal' ? 'x' : 'y';
+    const lengthChannel = bar.orient === 'horizontal' ? 'x' : 'y';
     if (channel !== lengthChannel) return;
   }
   if (def.field !== meta.valueField) {
     error('value-field', field, 'Bar length differs from the checked measure.', 'Map the length channel to usermeta.valueField.');
   }
-  const domain = scale.domain;
-  const fixed = Array.isArray(domain) && domain.length >= 2 && domain.every(Number.isFinite);
-  const min = scale.domainMin ?? (fixed ? Math.min(...domain) : undefined);
-  const max = scale.domainMax ?? (fixed ? Math.max(...domain) : undefined);
-  const explicitZero = min === 0 || max === 0 || (min < 0 && max > 0);
-  if (scale.type === 'log' || def.scale === null || (scale.zero === false && !explicitZero) ||
-      (domain !== undefined && !fixed) || min > 0 || max < 0 || (end && end.datum !== 0)) {
-    error('bar-zero', field, 'Length-encoded bar lacks a zero baseline.', 'Use a linear domain including zero and draw each bar from zero.');
-  }
-  if (rows.some(row => Number.isFinite(row[def.field]) && (row[def.field] < min || row[def.field] > max))) {
-    error('bar-domain', field, 'The fixed axis cuts off a bar.', 'Extend the domain to the full measured range.');
+  barAxes.get(channel).add(view);
+  const length = channel === 'x' ? 'width' : 'height';
+  const geometry = [channel, channel + '2', channel + 'c', channel + 'Offset', channel + '2Offset', length];
+  if (geometry.some(k => k in bar) || (end && end.datum !== 0) ||
+      (bar.orient && bar.orient !== (channel === 'x' ? 'horizontal' : 'vertical'))) {
+    error('bar-zero', field, 'A bar endpoint or length can override the measured value.', 'Use the measured position and its zero baseline without pixel overrides.');
   }
 }
 
 export function checkViews(spec, error, warn) {
   const views = [];
+  const barAxes = new Map([['x', new Set()], ['y', new Set()]]);
   const rows = (Array.isArray(spec.data?.values) ? spec.data.values : []).filter(record);
   const meta = spec.usermeta ?? {};
   const format = spec.data?.format;
@@ -103,6 +120,7 @@ export function checkViews(spec, error, warn) {
         : checkedDefinition(def, channel, field, rows, error);
     }
     const view = {type: mark.type, mark, encoding, path};
+    const bar = {...spec.config?.mark, ...spec.config?.bar, ...mark};
     views.push(view);
     if (!marks.has(mark.type) || ['z', 'z2', 'depth'].some(key => key in encoding || key in Object(mark))) {
       error('mark', path + '.mark', 'Unsupported or three-dimensional mark.', 'Use a flat bar, line, point, circle, square, tick, rect or text mark.');
@@ -118,11 +136,21 @@ export function checkViews(spec, error, warn) {
       if (def.bin && !(def.bin === 'binned' && meta.bin?.start === def.field && encoding[channel + '2']?.field === meta.bin?.end)) {
         error('bin', field, 'Encoding does not use the declared bin limits.', 'Use pre-binned start and end columns with the [) contract.');
       }
-      axisChecks(view, channel, def, rows, meta, error, warn);
+      axisChecks(view, channel, def, rows, meta, bar, barAxes, error, warn);
     }
   }
   visit(spec, 'spec', {});
   for (const channel of ['x', 'y']) {
+    // Layers share position scales. A sibling can supply the domain or range.
+    const bars = barAxes.get(channel);
+    if (bars.size) {
+      for (const view of views) {
+        const def = view.encoding[channel];
+        if (def && (bars.has(view) || def.scale !== undefined)) {
+          checkBarScale(def, spec.config?.scale, rows, meta.valueField, view.path + '.encoding.' + channel, error);
+        }
+      }
+    }
     const sides = new Set(views.filter(v => v.encoding[channel]?.axis !== null)
       .map(v => v.encoding[channel]?.axis?.orient ?? (channel === 'x' ? 'bottom' : 'left')));
     if (sides.size > 1) error('dual-axis', 'encoding.' + channel + '.axis.orient', 'Layers place axes on opposing sides.', 'Use one shared axis or separate charts.');

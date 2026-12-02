@@ -263,3 +263,44 @@ test('a measure on a channel the mark ignores does not reconcile the drawing', (
   spec.encoding.text = {field:'count', type:'quantitative'};
   assert.ok(codes(checkSpec(spec)).includes('value-field'));
 });
+
+test('pixel endpoints, offsets and fixed lengths cannot stretch a zero bar', () => {
+  for (const channel of ['x', 'y']) {
+    const length = channel === 'x' ? 'width' : 'height';
+    for (const prop of [channel + '2', channel + 'Offset', channel + '2Offset', length]) {
+      for (const location of ['mark', 'bar', 'generic']) {
+        const spec = chart();
+        if (channel === 'y') [spec.encoding.x, spec.encoding.y] = [spec.encoding.y, spec.encoding.x];
+        const mark = {type:'bar'};
+        if (location === 'mark') mark[prop] = 60;
+        else spec.config = {[location === 'bar' ? 'bar' : 'mark']:{[prop]:60}};
+        spec.layer = [{layer:[{mark}]}];
+        delete spec.mark;
+        assert.ok(codes(checkSpec(spec)).includes('bar-zero'), [channel, prop, location].join(' '));
+      }
+    }
+  }
+  const spec = chart();
+  spec.mark = {type:'bar', height:12};
+  spec.encoding.x2 = {datum:0};
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('only provable zero domains and shared position scales pass', () => {
+  const spec = chart();
+  spec.config = {scale:{zero:false}};
+  assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+  spec.encoding.x.scale = {zero:true};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  spec.encoding.x.scale = {zero:false, domain:{unionWith:[0]}};
+  assert.deepEqual(checkSpec(spec).errors, []);
+  for (const scale of [{zero:false, domain:{unionWith:[2]}}, {domainMin:1, domain:{unionWith:[0]}}, {type:'threshold'}, {rangeMin:60}]) {
+    spec.encoding.x.scale = scale;
+    assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+  }
+  delete spec.config;
+  delete spec.encoding.x.scale;
+  spec.layer = [{mark:'bar'}, {mark:'point', encoding:{x:{...spec.encoding.x, scale:{domainMin:2}}}}];
+  delete spec.mark;
+  assert.ok(codes(checkSpec(spec)).includes('bar-zero'));
+});
