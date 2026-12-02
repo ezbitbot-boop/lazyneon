@@ -11,6 +11,25 @@ function numeric(value, csv) {
   return typeof value === 'number' ? value : NaN;
 }
 
+// CSV retains the original count. An unsafe JSON number may already have rounded.
+function quantity(value, csv) {
+  if (csv && typeof value === 'string' && /^[-+]?\d+$/.test(value)) return BigInt(value);
+  const number = numeric(value, csv);
+  if (Number.isSafeInteger(number)) return BigInt(number);
+  return Number.isInteger(number) ? NaN : number;
+}
+
+function addTotal(a, b) {
+  if (typeof a === 'bigint' && typeof b === 'bigint') return a + b;
+  const sum = Number(a) + Number(b);
+  return [a, b, sum].some(v => Math.abs(Number(v)) > Number.MAX_SAFE_INTEGER) ? NaN : sum;
+}
+
+function sameTotal(a, b) {
+  if (typeof a === 'bigint' && typeof b === 'bigint') return a === b;
+  return close(Number(a), Number(b));
+}
+
 function boundary(value, csv) {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)) return Date.parse(value);
   return numeric(value, csv);
@@ -58,17 +77,18 @@ export function checkRows(spec, reference, csv, error, human) {
       const key = JSON.stringify(bucketFields.map(k => String(row[k])));
       const status = row[statusField];
       const unavailable = status === 'missing' || status === 'parse-error';
-      const val = numeric(row[valueField], fromCSV);
+      const val = quantity(row[valueField], fromCSV);
       if (!['observed', 'partial', 'missing', 'parse-error'].includes(status) ||
-          (unavailable ? row[valueField] !== null : !Number.isFinite(val))) {
-        error('status', path, 'Status and value disagree.', 'Use a number for observed/partial and explicit null for missing/parse-error.');
+          (unavailable ? row[valueField] !== null : !Number.isFinite(Number(val)))) {
+        error('status', path, 'Status or numeric value is invalid.', 'Use finite values, safe JSON integers, plain digits for large CSV counts and explicit null for missing/parse-error.');
         continue;
       }
-      let numerator = 0, denominator = 0;
+      let numerator = 0n, denominator = 0n;
       if (ratio && !unavailable) {
-        numerator = numeric(row[ratio.numerator], fromCSV);
-        denominator = numeric(row[ratio.denominator], fromCSV);
-        if (!Number.isFinite(denominator) || denominator <= 0 || !close(val, numerator / denominator * ratio.factor)) {
+        numerator = quantity(row[ratio.numerator], fromCSV);
+        denominator = quantity(row[ratio.denominator], fromCSV);
+        if (!Number.isFinite(Number(denominator)) || denominator <= 0 ||
+            !close(Number(val), Number(numerator) / Number(denominator) * ratio.factor)) {
           error('denominator', path, 'Value differs from the ratio or its denominator is invalid.', 'Use a positive finite denominator and the unrounded quotient.');
         }
       }
@@ -93,8 +113,8 @@ export function checkRows(spec, reference, csv, error, human) {
       if (prior && (!isReference || prior.status !== status || prior.bounds !== bounds)) {
         error('bucket', path, 'Duplicate display bucket or incompatible reference rows.', 'Use one display row per bucket and consistent reference status and limits.');
       }
-      groups.set(key, {status, bounds, sum: (prior?.sum ?? 0) + (unavailable ? 0 : val),
-        numerator: (prior?.numerator ?? 0) + numerator, denominator: (prior?.denominator ?? 0) + denominator});
+      groups.set(key, {status, bounds, sum: addTotal(prior?.sum ?? 0n, unavailable ? 0n : val),
+        numerator: addTotal(prior?.numerator ?? 0n, numerator), denominator: addTotal(prior?.denominator ?? 0n, denominator)});
     }
     for (const series of intervals.values()) {
       series.sort((a, b) => a[0] - b[0]);
@@ -113,7 +133,7 @@ export function checkRows(spec, reference, csv, error, human) {
   for (const key of new Set([...actual.keys(), ...expected.keys()])) {
     const a = actual.get(key), b = expected.get(key);
     if (!a || !b || a.status !== b.status || a.bounds !== b.bounds ||
-        !(ratio ? close(a.numerator, b.numerator) && close(a.denominator, b.denominator) : close(a.sum, b.sum))) {
+        !(ratio ? sameTotal(a.numerator, b.numerator) && sameTotal(a.denominator, b.denominator) : sameTotal(a.sum, b.sum))) {
       error('reference-total', 'reference ' + key, 'Bucket membership, status, bounds or totals differ.', 'Recompute this bucket with the same units, denominator and coverage.');
     }
   }

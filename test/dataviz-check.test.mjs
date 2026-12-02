@@ -164,3 +164,35 @@ test('the bar length and bin edge must use the columns that were reconciled', ()
   frequency.layer[0].encoding.x2.field = frequency.usermeta.bin.start;
   assert.ok(codes(checkSpec(frequency)).includes('bin'));
 });
+
+test('raw chart and CSV counts one apart beyond the safe range cannot reconcile', () => {
+  const spec = chart();
+  spec.data.values = JSON.parse('[{"bucket":"A","count":9007199254740992,"status":"observed"}]');
+  const ref = parseReference('bucket,count,status\nA,9007199254740993,observed', '.csv');
+  assert.ok(checkSpec(spec, ref, {csv:true}).errors.length);
+  // A JSON reader can round either spelling before checkSpec receives the number.
+  assert.ok(checkSpec(spec).errors.length);
+});
+
+test('split integer totals retain the low digit across cancellation', () => {
+  const spec = chart();
+  spec.data.values = [{bucket:'A', count:1, status:'observed'}];
+  const ref = parseReference('bucket,count,status\nA,9007199254740993,observed\nA,-9007199254740992,observed', '.csv');
+  assert.deepEqual(checkSpec(spec, ref, {csv:true}).errors, []);
+  spec.data.values[0].count = 0;
+  assert.ok(codes(checkSpec(spec, ref, {csv:true})).includes('reference-total'));
+
+  const row = spec.data.values[0], max = Number.MAX_SAFE_INTEGER;
+  const parts = [max, 2, -max, -1].map(count => ({...row, count}));
+  assert.ok(codes(checkSpec(spec, parts)).includes('reference-total'));
+  row.count = 1;
+  assert.deepEqual(checkSpec(spec, parts).errors, []);
+});
+
+test('unsafe JSON ratio components cannot certify identical percentages', () => {
+  const spec = chart();
+  spec.usermeta.ratio = {numerator:'ok', denominator:'total', factor:100};
+  spec.data.values = [{bucket:'A', count:100, status:'observed', ok:2 ** 53, total:2 ** 53}];
+  const ref = parseReference('bucket,count,status,ok,total\nA,100,observed,9007199254740993,9007199254740993', '.csv');
+  assert.ok(checkSpec(spec, ref, {csv:true}).errors.length);
+});
