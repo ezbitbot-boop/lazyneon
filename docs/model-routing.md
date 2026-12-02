@@ -10,18 +10,18 @@
 
 출처: N01ennn의 「Gemini 4 TOKEN CUT 1–3」 인포그래픽(2026-11-30, X 게시물). 구글 공식 자료가 아니라 Google AI Studio·Antigravity 문서(Tool retrieval, Media resolution, Context caching, Choosing a model, Tokens, File slicing)를 모은 2차 정리이고, 그림의 절감 수치는 작성자가 만든 예시 세션이다. 이 저장소에서 측정하지 않았으므로 규칙에는 동작만 옮기고 수치는 근거로 쓰지 않는다.
 
-| 수칙 | 정리본 주장 | LazyNeon 반영 |
+| 수칙 | 근거와 범위 | LazyNeon 반영 |
 | --- | --- | --- |
-| 계획은 Neon, 손작업은 Hydrogen | Neon 계획 1회 + Hydrogen 실행(`previous_interaction_id`) | 이미 반영: R7 앱 실측 13/13, `skills/ulw` 계획→실행 분리 |
-| 고정 접두부를 앞에 | 암시적 캐시 최소 4,096토큰, 동적 상태는 뒤 | 이미 반영: `rules/AGENTS.md` 9번 |
-| 쉬운 일은 thinking 낮게 | API 기본 high, 추출·단순 편집은 low로 충분 | 새로 반영: `rules/AGENTS.md` 17번(워커) |
-| 워커에 새 컨텍스트 | 부모 스레드를 물려주지 않고 짧은 브리프만 | 새로 반영: 17번, 기존 워커 프롬프트 계약과 같은 방향 |
-| 파일은 경로로 | 파일 전문 대신 경로를 주고 필요한 부분만 읽음 | 새로 반영: 17번 |
-| 이미지 해상도 low | 기본 1,120토큰, low 280토큰 | 새로 반영: 17번(먼저 low, 필요한 부분만 crop) |
-| PDF·표는 필요한 부분만 | 읽은 쪽만 과금, 큰 표는 code execution으로 줄여 요약 | 새로 반영: 17번 |
-| 압축 후 분기 | 긴 탐색 뒤 결정·경로·실패 테스트·다음 단계만 남김 | 새로 반영: 17번 |
-| Carbon은 매 단계에 쓰지 않음 | Carbon 계획 + Hydrogen 구현 | 기존 라우팅 유지: Carbon은 긴 키트·폴백 전용 |
-| 도구 지연 로딩·긴 영상 agentic 처리 | `defer_loading`, `processing: agentic` | 반영 안 함: 호스트가 정하는 API 설정이라 플러그인이 바꿀 수 없음 |
+| 계획과 실행 인계 | 지원 API에서 이전 interaction ID를 전달한다. [모델 가이드](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon) | `skills/ulw/SKILL.md`의 인계 계약을 따른다. R7 앱 실측 13/13은 계획 실행 정확도에 대한 결과다. |
+| 고정 접두부를 앞에 | 암시적 캐시는 같은 접두부와 최소 4,096토큰을 요구한다. [캐시 조건](https://aistudio.google.com/docs/caching) | 9번에 따라 동적 상태를 뒤에 둔다. |
+| 쉬운 일의 사고 수준 | API에서 추출 작업에 낮은 수준을 선택할 수 있다. [모델 가이드](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon) | 세션 역할은 [라우팅 설정](../skills/ulw/references/model-routing.json)을 따른다. `script_first`·`mechanical`과 `parallel_workers`의 수준이 다르다. |
+| 독립 워커의 컨텍스트 | 저장소 운영 지침 | 독립 워커와 ID 인계 미지원 호스트에는 전체 [워커 브리프](../rules/AGENTS.md)를 전달한다. |
+| 파일은 경로로 | 저장소 운영 지침 | 읽을 파일 경로와 필요한 범위를 브리프에 적는다. |
+| 이미지 해상도 | 기본 약 1,120토큰, low 약 280토큰이며 작은 글씨에는 높은 해상도가 필요할 수 있다. [해상도 표](https://aistudio.google.com/docs/media-resolution) | 13번에 따라 첫 판독을 기록하고 필요한 곳을 확대한다. |
+| PDF·표의 범위 | API에 지정한 쪽·셀 범위에 따라 과금한다. [파일 범위 지정](https://blog.google/innovation-and-ai/technology/developers-tools/file-slicing-controls/) | 필요한 쪽·시트 선택은 저장소 지침이다. 호스트 비용은 미측정이다. |
+| 압축 후 분기 | 저장소 운영 지침 | 탐색 서술을 줄인다. 범위와 검증된 값, 근거, [인계](../scripts/handoff-contract.mjs)·[워커 보고](../scripts/worker-contract.mjs)에 필요한 항목을 보존한다. |
+| Carbon 역할 | 저장소 [라우팅 설정](../skills/ulw/references/model-routing.json), 아래 도트 작업 앱 실측 | 긴 컨텍스트 폴백·긴 키트 외에 애니메이션·사진 변환 등의 2단계 수정(`pixel_art_fix`)을 Carbon medium에 배정한다. |
+| 도구 지연 로딩·긴 영상 처리 | API 옵션은 [도구 검색](https://aistudio.google.com/docs/tool-retrieval)과 [영상 처리](https://aistudio.google.com/docs/video-understanding)를 따른다. | 호스트에서 설정한다. 플러그인 적용은 미확인이다. |
 
 ## Pixel-art app measurements 2026-11-30..12-01
 
