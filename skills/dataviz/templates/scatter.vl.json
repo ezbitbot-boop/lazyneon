@@ -1,0 +1,67 @@
+{
+  "title": "빛을 받은 시간과 싹의 길이는 어떤 관계인가?",
+  "description": "점 하나는 화분 하나다. 합성 표본 다섯 개에서는 빛을 오래 받은 화분에 긴 싹이 관측됐다.",
+  "usermeta": {
+    "source": "합성 자료 · 화분별 생장 기록",
+    "unit": "mm",
+    "aggregation": "화분당 마지막 길이 측정값",
+    "period": "2024-04-01 ~ 2024-04-05 (끝 제외)",
+    "timezone": "UTC",
+    "bucketFields": [
+      "화분"
+    ],
+    "valueField": "길이",
+    "statusField": "상태"
+  },
+  "data": {
+    "values": [
+      {
+        "화분": "1",
+        "시간": 2,
+        "길이": 7,
+        "상태": "observed"
+      },
+      {
+        "화분": "2",
+        "시간": 3,
+        "길이": 9,
+        "상태": "observed"
+      },
+      {
+        "화분": "3",
+        "시간": 4,
+        "길이": 8,
+        "상태": "observed"
+      },
+      {
+        "화분": "4",
+        "시간": 5,
+        "길이": 12,
+        "상태": "observed"
+      },
+      {
+        "화분": "5",
+        "시간": 6,
+        "길이": 13,
+        "상태": "observed"
+      }
+    ]
+  },
+  "mark": {
+    "type": "point",
+    "filled": true,
+    "size": 85
+  },
+  "encoding": {
+    "x": {
+      "field": "시간",
+      "type": "quantitative",
+      "title": "빛을 받은 시간 (h)"
+    },
+    "y": {
+      "field": "길이",
+      "type": "quantitative",
+      "title": "싹 길이 (mm)"
+    }
+  }
+}

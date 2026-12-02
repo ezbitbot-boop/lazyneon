@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {checkSpec} from '../scripts/dataviz-check.mjs';
+import {parseReference} from '../scripts/dataviz/reference.mjs';
+
+function chart() {
+  return {
+    usermeta: {source: 'Synthetic counts', unit: 'count', aggregation: 'sum per bucket',
+      period: '2024-01', timezone: 'UTC', bucketFields: ['bucket'], valueField: 'count', statusField: 'status'},
+    data: {values: [{bucket: 'A', status: 'observed', count: 0}, {bucket: 'B', status: 'partial', count: 5},
+      {bucket: 'C', status: 'missing', count: null}, {bucket: 'D', status: 'parse-error', count: null}]},
+    mark: 'bar', encoding: {x: {field: 'count', type: 'quantitative'}, y: {field: 'bucket', type: 'nominal'}}
+  };
+}
+const codes = report => report.errors.map(e => e.rule);
+test('all four coverage cases reconcile independently, including split reference totals', () => {
+  const spec = chart();
+  const reference = structuredClone(spec.data.values);
+  reference[1].count = 2;
+  reference.push({bucket: 'B', status: 'partial', count: 3});
+  assert.deepEqual(checkSpec(spec, reference).errors, []);
+  for (const edit of [r => {r[1].count++;}, r => {r[2].status = 'parse-error';}, r => {r.shift();},
+    r => {r.push({bucket:'E', status:'observed', count:0});}]) {
+    const broken = structuredClone(reference);
+    edit(broken);
+    assert.ok(codes(checkSpec(spec, broken)).includes('reference-total'));
+  }
+});
+
+for (const [name, rule, edit] of [
+  ...['source','unit','aggregation','period','timezone'].map(k => ['missing ' + k, 'metadata', s => delete s.usermeta[k]]),
+  ['truncated bar', 'bar-zero', s => {s.encoding.x.scale = {domain:[1, 6]};}],
+  ['bar with disabled zero', 'bar-zero', s => {s.encoding.x.scale = {zero:false};}],
+  ['negative-only bar bounds', 'bar-zero', s => {s.encoding.x.scale = {domainMax:-1};}],
+  ['nonpositive log', 'log', s => {s.mark = 'point'; s.encoding.x.scale = {type:'log'};}],
+  ['independent layered axes', 'dual-axis', s => {s.layer = [{mark:'bar'}, {mark:'point'}]; delete s.mark; s.resolve = {scale:{y:'independent'}};}],
+  ['3D mark', 'mark', s => {s.mark = {type:'bar', depth:12};}],
+  ['color without redundant channel', 'color-only', s => {s.encoding.color = {field:'status',type:'nominal',scale:{range:['#0072b2']}};}],
+  ['missing as zero', 'status', s => {s.data.values[2].count = 0;}],
+  ['partial without subtotal', 'status', s => {s.data.values[1].count = null;}],
+  ['unknown status', 'status', s => {s.data.values[0].status = 'unknown';}],
+  ['ambiguous percent', 'denominator', s => {s.usermeta.unit = '%';}],
+  ['low label contrast in light theme', 'contrast', s => {s.config = {axis:{labelColor:'#eeeeee'}};}],
+  ['low label contrast in dark theme', 'contrast', s => {s.encoding.y.axis = {labelColor:'#222222'};}],
+  ['low mark contrast', 'contrast', s => {s.mark = {type:'bar', color:'#ffffff'};}],
+  ['remote data', 'offline', s => {s.data = {url:'rows.csv'};}],
+  ['image resource', 'offline', s => {s.mark = 'image'; s.encoding.url = {value:'image.png'};}],
+  ['remote font', 'offline', s => {s.config = {font:'url(//example.invalid/font)'};}],
+  ['URL in metadata', 'offline', s => {s.usermeta.notes = ['see https://example.invalid/source'];}],
+  ['URL in inline data', 'offline', s => {s.data.values[0].bucket = '//example.invalid/a';}],
+  ['transformed display table', 'view', s => {s.transform = [{filter:'datum.count > 1'}];}]
+]) test(name, () => {
+  const spec = chart();
+  edit(spec);
+  const report = checkSpec(spec);
+  assert.ok(codes(report).includes(rule), JSON.stringify(report));
+  for (const item of Object.values(report).flat()) assert.deepEqual(Object.keys(item), ['rule', 'field', 'message', 'fix']);
+});
+
+test('half-open pre-binned histogram checks overlap and exact boundary membership', () => {
+  const spec = chart();
+  Object.assign(spec.usermeta, {bucketFields:['lo'], bin:{start:'lo', end:'hi', closure:'[)', sampleField:'reading'}});
+  spec.data.values = [0, 10].map(lo => ({lo, hi:lo+10, count:1, status:'observed'}));
+  spec.encoding = {x:{field:'lo', type:'quantitative', bin:'binned'}, x2:{field:'hi'}, y:{field:'count', type:'quantitative'}};
+  const ref = spec.data.values.map(r => ({...r, reading:r.lo}));
+  assert.deepEqual(checkSpec(spec, ref).errors, []);
+  ref[0].reading = 10;
+  assert.ok(codes(checkSpec(spec, ref)).includes('bin'));
+  spec.data.values[0].hi = 11;
+  assert.ok(codes(checkSpec(spec)).includes('bin'));
+  spec.usermeta.bin.closure = '[]';
+  assert.ok(codes(checkSpec(spec)).includes('bin'));
+});
+
+test('ratio reconciliation checks both components even when displayed percentages match', () => {
+  const spec = chart(), row = {bucket:'A', count:75, status:'observed', ok:3, total:4};
+  Object.assign(spec.usermeta, {unit:'%', ratio:{numerator:'ok', denominator:'total', factor:100}});
+  spec.data.values = [row];
+  const ref = [{...row, count:100, ok:1, total:1}, {...row, count:200/3, ok:2, total:3}];
+  assert.deepEqual(checkSpec(spec, ref).errors, []);
+  assert.ok(codes(checkSpec(spec, [{...row, ok:6, total:8}])).includes('reference-total'));
+  for (const total of [0, -1, 2, null]) assert.ok(codes(checkSpec({...spec, data:{values:[{...row,total}]}})).includes('denominator'));
+});
+
+test('density and decoration warnings do not block export', () => {
+  const spec = chart();
+  spec.data.values = Array.from({length:13}, (_, i) => ({bucket:String(i), status:'observed', count:i}));
+  spec.encoding.x.axis = {tickCount:15, gridWidth:3};
+  spec.mark = {type:'bar', cornerRadiusEnd:3};
+  const report = checkSpec(spec);
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual(new Set(report.warnings.map(w => w.rule)), new Set(['categories', 'ticks', 'grid', 'decoration']));
+});
+
+test('CLI accepts quoted CSV and JSON, emits structured errors and exits 1 on bad input', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dataviz-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const spec = chart();
+  spec.data.values[0].bucket = 'A, "first"\nrow';
+  const file = join(dir, 'chart.json');
+  writeFileSync(file, JSON.stringify(spec));
+  const cli = fileURLToPath(new URL('../scripts/dataviz-check.mjs', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [cli, file, ...args], {encoding:'utf8'});
+  for (const [ext, data] of [['json', JSON.stringify(spec.data.values)], ['csv', '\uFEFFbucket,count,status\r\n"A, ""first""\nrow",0,observed\r\nB,5,partial\r\nC,,missing\r\nD,,parse-error\r\n']]) {
+    const ref = join(dir, 'reference.' + ext);
+    writeFileSync(ref, data);
+    const result = run('--reference', ref);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).errors, []);
+  }
+  assert.throws(() => parseReference('a,b\n1,"oops', '.csv'), /Unclosed/);
+  assert.throws(() => parseReference('a,b\n1', '.csv'), /number of fields/);
+  for (const content of ['{', JSON.stringify({...spec, mark:'image'})]) {
+    writeFileSync(file, content);
+    const result = run();
+    assert.equal(result.status, 1);
+    assert.ok(JSON.parse(result.stdout).errors.length);
+  }
+});
+
+test('UTC frequency buckets assign midnight to the next day', () => {
+  const spec = chart();
+  const day = n => '2024-01-0' + n + 'T00:00:00Z';
+  Object.assign(spec.usermeta, {bucketFields:['start'], bin:{start:'start', end:'end', closure:'[)', sampleField:'instant'}});
+  spec.data.values = [1, 2].map(n => ({start:day(n), end:day(n+1), count:n, status:'observed'}));
+  spec.encoding.y = {field:'start', type:'temporal'};
+  spec.encoding.y2 = {field:'end'};
+  const ref = spec.data.values.map(row => ({...row, instant:row.start}));
+  assert.deepEqual(checkSpec(spec, ref).errors, []);
+  ref[0].instant = day(2);
+  assert.ok(codes(checkSpec(spec, ref)).includes('bin'));
+});
+
+test('reference totals preserve a one-count difference in a large integer bucket', () => {
+  const spec = chart();
+  spec.data.values[1].count = 10 ** 15;
+  const reference = structuredClone(spec.data.values);
+  reference[1].count++;
+  assert.ok(codes(checkSpec(spec, reference)).includes('reference-total'));
+});
+
+test('only channels rendered by the mark can repeat a color field', () => {
+  const spec = chart();
+  spec.encoding.color = {type:'nominal', field:'status', scale:{range:['#0072b2']}};
+  spec.encoding.shape = {type:'nominal', field:'status'};
+  assert.ok(codes(checkSpec(spec)).includes('color-only'));
+  spec.mark = 'point';
+  assert.deepEqual(checkSpec(spec).errors, []);
+});
+
+test('the bar length and bin edge must use the columns that were reconciled', () => {
+  const spec = chart();
+  for (const row of spec.data.values) row.other = 100;
+  spec.layer = [{mark:'bar', encoding:{x:{field:'other', type:'quantitative'}}}, {mark:'text', encoding:{text:{field:'count'}}}];
+  delete spec.mark;
+  assert.ok(codes(checkSpec(spec)).includes('value-field'));
+
+  const frequency = JSON.parse(readFileSync(new URL('../skills/dataviz/templates/frequency-bar.vl.json', import.meta.url)));
+  frequency.layer[0].encoding.x2.field = frequency.usermeta.bin.start;
+  assert.ok(codes(checkSpec(frequency)).includes('bin'));
+});

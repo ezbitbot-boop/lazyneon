@@ -1,0 +1,57 @@
+{
+  "title": "발아한 씨앗은 어느 화단에 가장 많은가?",
+  "description": "화단별로 발아한 씨앗을 셌다. 나 화단이 18개로 가장 많고 라 화단에서는 발아한 씨앗을 관측하지 못했다.",
+  "usermeta": {
+    "source": "합성 자료 · 화단별 발아 기록",
+    "unit": "개",
+    "aggregation": "기간 중 발아 개수 합계",
+    "period": "2024-04-01 ~ 2024-04-05 (끝 제외)",
+    "timezone": "UTC",
+    "bucketFields": [
+      "화단"
+    ],
+    "valueField": "발아",
+    "statusField": "상태"
+  },
+  "data": {
+    "values": [
+      {
+        "화단": "가",
+        "발아": 12,
+        "상태": "observed"
+      },
+      {
+        "화단": "나",
+        "발아": 18,
+        "상태": "observed"
+      },
+      {
+        "화단": "다",
+        "발아": 7,
+        "상태": "observed"
+      },
+      {
+        "화단": "라",
+        "발아": 0,
+        "상태": "observed"
+      }
+    ]
+  },
+  "mark": "bar",
+  "encoding": {
+    "x": {
+      "field": "발아",
+      "type": "quantitative",
+      "title": "발아한 씨앗 (개)",
+      "scale": {
+        "zero": true
+      }
+    },
+    "y": {
+      "field": "화단",
+      "type": "nominal",
+      "title": "화단",
+      "sort": "-x"
+    }
+  }
+}

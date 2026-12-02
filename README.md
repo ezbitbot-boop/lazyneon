@@ -211,7 +211,7 @@ SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변�
 
 출처를 기록하는 보고서에는 `plugin: {version, commit, dirty}`가 들어간다. `scripts/provenance.mjs`의 `pluginProvenance()`로 같은 정보를 얻을 수 있다. commit은 플러그인 저장소의 전체 SHA이며 작업 대상 저장소의 SHA가 아니다. Git 정보가 없는 배포본에서는 commit과 dirty가 null이다.
 
-## 포함 스킬 (26종)
+## 포함 스킬 (27종)
 
 | 스킬 | 설명 |
 |---|---|
@@ -233,6 +233,7 @@ SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변�
 | `diagram-design` | 39종 브랜드 에디토리얼 다이어그램 디자인 |
 | `logo-design` | SVG 로고 및 브랜드 아이덴티티 디자인 (로고 카탈로그 1,400+) |
 | `data-scientist` | DuckDB / Polars 상주 커널 기반 데이터 분석 |
+| `dataviz` | 질문에 맞는 표와 차트 선택, 집계와 접근성 점검 |
 | `gf-qa-behavioral-verification` | 런타임 행동 검증, 에러 은폐 패턴 점검, 채택 심사 |
 | `gf-qa-computed-outputs` | 수식·파생 지표·참조 링크 무결성 검증 |
 | `gf-qa-artifact-consistency` | 산출물·미러 트리·매니페스트 일관성 검증 |
@@ -241,6 +242,19 @@ SessionStart는 `LAZYNEON_AUTO_UPDATE=1`이 있어도 안내만 한다. 이 변�
 | `factchk` | 그럴듯함·황당함 판단을 외부 출처로 양방향 검증, 출처 없는 수치 단정 금지와 연결 |
 | `mandela` | 평가·지표·벤치마크의 자기 채점·누수 8패턴 감사 (읽기 전용) |
 | `dedot` | 한국어 가운뎃점(·) 검토, 열린 나열만 쉼표 제안 (제안만, 무단 수정 없음) |
+
+## 데이터 시각화
+
+정확한 수치 몇 개로 답할 수 있으면 사실표를 쓴다. 분포나 추세를 읽어야 하면 가로 막대, 일별 빈도 막대, 히스토그램, 산점도, 히트맵 중 하나를 골라 합성 데이터를 바꾼다. 집계 기준, 0과 결측의 구분, 대조표 열 이름은 [데이터 시각화 스킬](skills/dataviz/SKILL.md)에 설명했다.
+
+```sh
+node scripts/dataviz-check.mjs skills/dataviz/templates/histogram.vl.json
+node scripts/dataviz-render.mjs skills/dataviz/templates/histogram.vl.json histogram.html
+```
+
+독립 집계표가 있으면 검사 명령에 `--reference totals.csv` 또는 `--reference totals.json`을 붙인다. HTML에는 설명, 출처, 표와 명세가 들어간다. 그림도 필요하면 내보내기 명령에 `--vega-dir ./bundles`를 붙인다. 이 경로는 로컬 브라우저용 UMD 파일 `vega.min.js`와 `vega-lite.min.js`가 있는 디렉터리다. 두 파일을 읽어 HTML에 포함하므로 열람할 때 네트워크 연결이 필요 없다.
+
+**English.** Check an inline Vega-Lite spec against optional CSV or JSON bucket totals, then export an offline HTML table with its description and source. Supply compatible local Vega and Vega-Lite browser bundles with `--vega-dir` to include the chart.
 
 ## 훅과 스크립트
 
