@@ -79,3 +79,19 @@ test('an unusable cwd for a relative log preserves the handoff', t=>{
  assert.deepEqual(result.unresolved,['follow up']);
  assert.deepEqual(result.receipt_errors,[{source:'parent',id:'lint',reason:'invalid_receipt_or_log'}]);
 });
+
+test('matched worker failure counts must come from the same summary line', t=>{
+ const {cwd,lint,report}=fixture(t);
+ for(const [output,expected] of [
+  ['Passed: 12\nFailures: 0','reviewed'],
+  ['Passed: 12\r\nFailures: 0','reviewed'],
+  ['0 failed\n12 passed','reviewed'],
+  ['Passed: 12\nFailures: 2','partial'],
+  ['12 passed\n2 failed','partial'],
+ ]){
+  const receipt={...lint,output};
+  fs.writeFileSync(path.join(cwd,receipt.log),output);
+  const result=acceptWorker({...report,receipts:[receipt]},{cwd,receipts:[receipt]});
+  assert.equal(result.acceptance,expected,output);
+ }
+});
