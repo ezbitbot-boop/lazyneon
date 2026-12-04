@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {applyCommit} from './update-transaction.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -12,39 +14,42 @@ import {acquireUpdateLock} from './update-lock.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DAY = 24 * 60 * 60 * 1000;
 const FULL_SHA = /^[0-9a-f]{40}$/;
-function git(dir, args, deadline = Infinity) {
+function git(dir, args, deadline = Infinity, extraEnv = {}) {
  const remaining=deadline-Date.now();
  if(remaining<=0) throw Error('Session update budget exhausted');
  const r = spawnSync('git', ['-C', dir, ...args], {
   encoding: 'utf8', timeout: Math.min(5000,remaining),
-  env: {...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0'},
+  env: {...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...extraEnv},
  });
- if (r.error || r.signal || r.status !== 0) throw Error(r.error?.message || r.stderr?.trim() || 'git failed');
+ if (r.error || r.signal || r.status !== 0) throw Error(r.error?.message || r.stderr?.trim() || r.stdout?.trim() || `git ${args[0]} failed (exit ${r.status})`);
+ if (args.includes('-z')) {
+  if (r.stdout.includes('\uFFFD')) throw Error('Cannot safely snapshot non-UTF-8 paths');
+  return r.stdout;
+ }
  return r.stdout.trim();
 }
 function isAncestor(dir, older, newer) {
- const r = spawnSync('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], {encoding: 'utf8', timeout: 5000, env: {...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0'}});
+ const r = spawnSync('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], {encoding: 'utf8', timeout: 5000, env: {...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0'}});
  if (r.error || r.signal || (r.status !== 0 && r.status !== 1)) throw Error(r.error?.message || r.stderr?.trim() || 'git merge-base failed');
  return r.status === 0;
 }
-function checkout(dir, deadline) {
+function checkout(dir, deadline, expectedBranch = 'refs/heads/main') {
  const top=git(dir,['rev-parse','--show-toplevel'],deadline);
  if(!samePath(top,dir)) throw Error('Update requires plugin root to equal Git top-level');
- if (git(dir, ['symbolic-ref', '--short', 'HEAD'],deadline) !== 'main') throw Error('Update requires branch main');
+ const format = expectedBranch === 'main' ? ['--short'] : [];
+ if (git(dir, ['symbolic-ref', ...format, 'HEAD'],deadline) !== expectedBranch) throw Error('Update requires branch main');
+ if (git(dir, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/replace'],deadline)) throw Error('Update requires a checkout without replace refs');
  git(dir, ['remote', 'get-url', 'origin'],deadline);
  return git(dir, ['rev-parse', 'HEAD'],deadline);
 }
-function fetchHead(dir, deadline) {
- git(dir, ['fetch', '--no-tags', '--no-recurse-submodules', 'origin', 'refs/heads/main'],deadline);
- return git(dir, ['rev-parse', 'FETCH_HEAD'],deadline);
-}
-// --no-overwrite-ignore: the clean check does not see ignored files, so a
-// fast-forward must never replace an ignored local file (e.g. config/issuer.json).
-function fastForward(dir, after, deadline) {
- try { git(dir, ['merge', '--ff-only', '--no-overwrite-ignore', after], deadline); }
- catch (error) {
-  if (/would be overwritten|untracked working tree files/i.test(error.message)) throw Error(`Update would overwrite ignored local files; move them aside and retry:\n${error.message}`);
-  throw error;
+function fetchPublished(dir, deadline = Infinity) {
+ const ref = `refs/lazyneon/update/${randomUUID()}`;
+ const fetchDeadline = deadline - 1000; // Keep time for ref cleanup during SessionStart.
+ try {
+  git(dir, ['fetch', '--no-tags', '--no-recurse-submodules', 'origin', `refs/heads/main:${ref}`],fetchDeadline);
+  return git(dir, ['rev-parse', '--verify', ref],fetchDeadline);
+ } finally {
+  git(dir, ['update-ref', '-d', ref],deadline);
  }
 }
 function clean(dir, deadline) {
@@ -63,25 +68,30 @@ export function updatePlugin(dir = root, env = process.env, out = process.stdout
  if (target !== undefined && !FULL_SHA.test(target)) throw Error('--to needs the full 40-character commit SHA printed by `lazyneon update`');
  const before = checkout(dir);
  clean(dir);
- const published = fetchHead(dir);
+ let published;
+ try { published = fetchPublished(dir); }
+ catch (error) { throw Error(`Fetch failed; installation unchanged: ${error.message}`); }
  if (target === undefined) {
+  if (before === published) { out.write(`LazyNeon is up to date (${before.slice(0,7)})\n`); return; }
+  if (isAncestor(dir, published, before)) {
+   const count = git(dir, ['rev-list', '--count', `${published}..${before}`]);
+   out.write(`Local main is ahead of origin/main by ${count} commit${count === '1' ? '' : 's'}; no remote changes to apply.\n`);
+   return;
+  }
   const log = git(dir, ['log', '--format=%h %s', `${before}..${published}`]);
-  if (!log) { out.write(`LazyNeon is up to date (${before.slice(0,7)})\n`); return; }
   out.write(`LazyNeon changelog ${before.slice(0,7)} → ${published.slice(0,7)}\n${log}\n`);
   // A diverged HEAD cannot fast-forward, so an apply command would only fail.
   if (!isAncestor(dir, before, published)) { out.write(`Cannot apply: local commits differ from origin/main, so ${before.slice(0,7)} does not fast-forward to ${published.slice(0,7)}. Nothing changed.\n`); return; }
   // An endpoint diff also shows changes that exist only in merge commits, which `log -p` omits;
   // external diff helpers and textconv filters could hide the patch.
-  out.write(`Nothing changed. Review everything that would change:\n  git -C ${shellQuote(dir)} diff --no-ext-diff --no-textconv ${before} ${published}\nThen apply exactly this commit:\n  ${updateCommand(dir, published)}\n`);
+  out.write(`Nothing changed. Review everything that would change:\n  git -C ${shellQuote(dir)} --no-replace-objects diff --no-ext-diff --no-textconv ${before} ${published}\nThen apply exactly this commit:\n  ${updateCommand(dir, published)}\n`);
   return;
  }
+ if (git(dir, ['cat-file', '-t', target]) !== 'commit') throw Error('--to must identify a commit object');
  if (!isAncestor(dir, target, published)) throw Error(`${target.slice(0,7)} is not on origin/main (${published.slice(0,7)}); run \`lazyneon update\` again and review the new target`);
  if (isAncestor(dir, target, before)) { out.write(target === before ? `LazyNeon is already at ${target.slice(0,7)}; nothing changed\n` : `LazyNeon is already past ${target.slice(0,7)} (at ${before.slice(0,7)}); nothing changed\n`); return; }
  if (!isAncestor(dir, before, target)) throw Error(`${target.slice(0,7)} does not fast-forward from ${before.slice(0,7)}; local commits differ`);
- // Recheck after the network operation; never stash, reset, rebase or force.
- clean(dir);
- if (git(dir, ['rev-parse', 'HEAD']) !== before) throw Error('HEAD changed during update; retry');
- fastForward(dir, target);
+ applyCommit(dir, before, target, git, checkout, clean);
  out.write(`LazyNeon updated ${before.slice(0,7)}..${target.slice(0,7)}\n`);
 }
 
@@ -92,7 +102,7 @@ export function autoUpdate(dir = root, env = process.env) {
  let release;
  const deadline=Date.now()+12000;
  try {
-  const before = checkout(dir,deadline);
+  const before = checkout(dir,deadline,'main');
   const state = join(git(dir, ['rev-parse', '--absolute-git-dir'],deadline), 'lazyneon-last-update-check');
   // Exclusive lock prevents simultaneous SessionStart processes from double checking.
   release=acquireUpdateLock(`${state}.lock`);
@@ -103,7 +113,7 @@ export function autoUpdate(dir = root, env = process.env) {
   } catch {}
   // If we cannot record the throttle, do not make an unthrottled network request.
   writeFileSync(state, String(Date.now()));
-  const after = fetchHead(dir,deadline);
+  const after = fetchPublished(dir,deadline);
   const count = git(dir, ['rev-list', '--count', `${before}..${after}`],deadline);
   if (count === '0') return;
   return `LazyNeon update available: ${before.slice(0,7)} → ${after.slice(0,7)} (${count} commits). Run: ${updateCommand(dir)}`;

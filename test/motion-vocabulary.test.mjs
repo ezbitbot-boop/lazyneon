@@ -56,3 +56,44 @@ test('frontend skill routes motion work through the named vocabulary', () => {
   assert.ok(read(`skills/frontend/references/design/${file}`).includes('motion-vocabulary.md'), `${file} must point to motion-vocabulary.md`);
  }
 });
+
+const pattern = n => entries.find(e => e.num === n).text;
+const field = (n, name) => pattern(n).split('\n').find(line => line.startsWith(`- **${name}:**`));
+
+test('tooltip description and progress value have separately named controls', () => {
+ const tooltip = field(24, 'Build');
+ const button = tooltip.match(/<button\b[^>]*>/)?.[0] ?? '';
+ assert.match(button, /aria-label="[^"]+"/);
+ const id = button.match(/aria-describedby="([^"]+)"/)?.[1];
+ assert.ok(id && tooltip.includes(`id="${id}"`) && tooltip.includes('role="tooltip"'));
+ const progress = field(3, 'Build');
+ const progressId = progress.match(/<progress id="([^"]+)"/)?.[1];
+ assert.ok(progressId && progress.includes(`<label for="${progressId}">`));
+});
+
+test('drawer focus policy distinguishes modal and nonmodal surfaces', () => {
+ const build = field(23, 'Build');
+ assert.match(build, /showModal\(\)/);
+ assert.match(build, /Escape.*focus.*trigger/i);
+ assert.match(build, /popover.*normal Tab order/i);
+});
+
+test('loading decoration can stop while its status remains readable', () => {
+ const policy = body.split('\n').find(line => line.startsWith('4. **Every pattern'));
+ assert.match(policy, /automatically.*(5|five) seconds.*other content/i);
+ assert.match(policy, /pause.*stop.*hide/i);
+ assert.match(policy, /essential/i);
+ assert.match(field(2, 'Reduced motion'), /static.*Loading/i);
+ assert.doesNotMatch(field(2, 'Reduced motion'), /slow the rotation|opacity pulse/i);
+});
+
+test('scroll progress scales only in the no-preference media query', () => {
+ assert.match(field(33, 'Reduced motion'), /percentage|section number/i);
+ assert.match(field(33, 'Build'), /@media\s*\(prefers-reduced-motion:\s*no-preference\).*animation-timeline:scroll/);
+});
+
+test('modal build selects the stated duration and easing for both directions', () => {
+ const build = field(21, 'Build');
+ assert.match(build, /dialog\s*\{[^}]*transition-duration:\s*175ms[^}]*transition-timing-function:\s*cubic-bezier\(0\.3,\s*0,\s*0\.8,\s*0\.15\)/);
+ assert.match(build, /dialog\[open\]\s*\{[^}]*transition-duration:\s*250ms[^}]*transition-timing-function:\s*cubic-bezier\(0\.05,\s*0\.7,\s*0\.1,\s*1\)/);
+});
