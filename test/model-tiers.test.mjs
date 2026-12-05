@@ -13,8 +13,9 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { elementName, modelFamily, tierOf, tierReport, isOrchestratorModel } from "../scripts/model-tiers.mjs";
+import { elementName, modelFamily, tierOf, tierReport, isOrchestratorModel, elementStone, UNKNOWN_COLOR } from "../scripts/model-tiers.mjs";
 import { classifyTask } from "../scripts/classify-task.mjs";
+import { runtimeContext } from "../scripts/session_start.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTING = JSON.parse(fs.readFileSync(path.join(ROOT, "skills", "ulw", "references", "model-routing.json"), "utf8"));
@@ -81,7 +82,7 @@ test("doctor: lists configured models with tiers and warns on retired or unknown
 
 	const clean = run(cleanHome);
 	assert.equal(clean.status, "ok", clean.detail);
-	for (const row of ["gemini-4-neon (pro)", "gemini-4-hydrogen (flash)", "gemini-4-carbon (pro)"]) assert.ok(clean.detail.includes(row), row);
+	for (const row of ["● Neon (#FF4E1A) gemini-4-neon (pro)", "● Hydrogen (#FF5FA2) gemini-4-hydrogen (flash)", "● Carbon (#4A5160) gemini-4-carbon (pro)"]) assert.ok(clean.detail.includes(row), row);
 
 	fs.mkdirSync(path.join(dirtyHome, ".gemini"), { recursive: true });
 	fs.writeFileSync(
@@ -101,9 +102,41 @@ test("tierReport flags unknown and retired model families", () => {
 	assert.deepEqual(report.retired, ["gemini-4-argon"]);
 });
 
-test("model-routing.json: one alias table plus distinct/retired/tier tables", () => {
+test("element stones: every known element has a color; unknown names get the fallback", () => {
+	const colors = ROUTING.model_colors;
+	const names = Object.values(ROUTING.model_aliases).flat();
+	assert.ok(names.length >= 9, "alias table covers the known element names");
+	for (const name of names) {
+		assert.match(colors[name] ?? "", /^#[0-9A-F]{6}$/i, `${name} needs a hex color`);
+		const label = name.charAt(0).toUpperCase() + name.slice(1);
+		assert.equal(elementStone(`gemini-4-${name}-high`, colors), `● ${label} (${colors[name]})`, name);
+	}
+	assert.equal(elementStone("gemini-4-neon-high", colors), "● Neon (#FF4E1A)");
+	assert.equal(elementStone("gemini-4-mystery", colors), `● Mystery (${UNKNOWN_COLOR})`);
+	assert.equal(elementStone("", colors), `● Unknown (${UNKNOWN_COLOR})`);
+	assert.equal(elementStone(null, colors), `● Unknown (${UNKNOWN_COLOR})`);
+	// Plain text by default; ANSI truecolor only when the surface opts in.
+	assert.doesNotMatch(elementStone("gemini-4-neon-high", colors), /\x1b/);
+	assert.equal(elementStone("gemini-4-neon-high", colors, { color: true }), "\x1b[38;2;255;78;26m● Neon (#FF4E1A)\x1b[0m");
+	assert.equal(UNKNOWN_COLOR, colors.unknown);
+});
+
+test("element stones appear where the model is already reported", (t) => {
+	const r = classifyTask("이 PR 리뷰해줘", { modelName: "gemini-4-neon-low" });
+	assert.equal(r.model_stone, "● Neon (#FF4E1A)");
+	for (const step of r.steps) assert.match(step.model_stone, /^● .+ \(#[0-9A-F]{6}\)$/i, step.role);
+	assert.match(r.session_notice, /● Neon \(#FF4E1A\)$/);
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lazyneon-stone-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	assert.match(runtimeContext({ cwd: dir, modelName: "gemini-4-hydrogen-high" }), /세션 모델: gemini-4-hydrogen-high ● Hydrogen \(#FF5FA2\)/);
+	assert.match(runtimeContext({ cwd: dir }), /세션 모델: unknown ● Unknown \(#8A93A6\)/);
+});
+
+test("model-routing.json: one alias table plus distinct/retired/tier/color tables", () => {
 	assert.deepEqual(Object.keys(ROUTING.model_aliases).sort(), ["flash", "flash-lite", "other", "pro"]);
 	assert.equal(ROUTING.tier_models.pro, ROUTING.roles.default.model.replace(/-(low|medium|high|xhigh)$/, ""));
 	assert.deepEqual(ROUTING.distinct_models, ["carbon", "argon"]);
 	assert.deepEqual(ROUTING.retired_models, ["gemini-4-argon", "gemini-3.8-flash"]);
+	assert.equal(ROUTING.model_colors.unknown, "#8A93A6");
+	assert.match(ROUTING.model_colors_note, /No emoji/);
 });

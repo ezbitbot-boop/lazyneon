@@ -36,6 +36,27 @@ export function tierOf(model, aliases = {}) {
 	return UNKNOWN_TIER;
 }
 
+export const UNKNOWN_COLOR = "#8A93A6";
+
+function elementColor(model, colors = {}) {
+	return colors?.[elementName(model)] ?? colors?.unknown ?? UNKNOWN_COLOR;
+}
+
+/**
+ * Element "stone" for a model: plain text that degrades gracefully (`● Neon (#FF4E1A)`),
+ * with optional ANSI truecolor (`{color: true}`) on surfaces that support it. No emoji.
+ */
+export function elementStone(model, colors = {}, { color = false } = {}) {
+	const name = elementName(model);
+	const label = name ? name.charAt(0).toUpperCase() + name.slice(1) : "Unknown";
+	const hex = elementColor(model, colors);
+	const plain = `● ${label} (${hex})`;
+	const match = /^#([0-9a-f]{6})$/i.exec(hex);
+	if (!color || !match) return plain;
+	const [r, g, b] = [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16));
+	return `\x1b[38;2;${r};${g};${b}m${plain}\x1b[0m`;
+}
+
 /** Relative quota weight of a model id; unknown names take `weights.default` (or 1). */
 export function weightOf(model, weights = {}) {
 	const name = elementName(model);

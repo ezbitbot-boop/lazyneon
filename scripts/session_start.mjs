@@ -8,6 +8,7 @@ import { classifyTask } from './classify-task.mjs';
 import { sessionModel, rememberSessionModel } from './session-model.mjs';
 export { sessionModel } from './session-model.mjs';
 import { resolveWorkspace } from './workspace-path.mjs';
+import { elementStone } from './model-tiers.mjs';
 import { SETTINGS, settings as localSettings } from './settings.mjs';
 // session_start.mjs — SessionStart 훅 (lazyneon).
 // 정적 접두부는 rules → ulw skill 순서로 고정하고 런타임 상태를 마지막에 붙인다:
@@ -73,6 +74,14 @@ function pluginVersion() {
 	}
 }
 
+function elementColors() {
+	try {
+		return JSON.parse(readFileSync(join(root, "skills", "ulw", "references", "model-routing.json"), "utf8")).model_colors ?? {};
+	} catch {
+		return {};
+	}
+}
+
 // Only what config/local.json turned away from the default (or could not apply) is shown; environment overrides stay silent as before.
 function localConfigLine() {
 	const local = localSettings();
@@ -109,7 +118,7 @@ export function runtimeContext(payload = {}) {
 		`플러그인 경로: ${root}`,
 		...localConfigLine(),
 		`워크스페이스: ${cwd}`,
-		`세션 모델: ${model}${model === "unknown" ? " (호스트 미보고 — Neon이라고 가정하지 말 것; 사고 수준은 세션 설정에서만 바뀜)" : ""}`,
+		`세션 모델: ${model} ${elementStone(model, elementColors())}${model === "unknown" ? " (호스트 미보고 — Neon이라고 가정하지 말 것; 사고 수준은 세션 설정에서만 바뀜)" : ""}`,
 		"기본 예산: 4 레인 / 2 웨이브 (사용자 지정 전까지)",
   `예상 사용량: ${usage.class} — ${usage.note}${usage.warning ? `; ${usage.warning}` : ""}`,
 		"",

@@ -11,7 +11,7 @@ import { resolveSessionModel } from './session-model.mjs';
  * unmeasured launch-post proposals; routing_status/routing_note expose that fact.
  * verified_path never claims Neon host mapping has been verified.
  */
-import { modelFamily, elementName, tierOf, poolPlan, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
+import { modelFamily, elementName, elementStone, tierOf, poolPlan, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
 import { isMainModule } from './is-main.mjs';
 import fs from "node:fs";
 import path from "node:path";
@@ -341,6 +341,7 @@ function buildReason(kind, taskKinds, prompt, size) {
 
 export function classifyTask(prompt, hostPayload = {}) {
 	const routing = loadRouting();
+	const stone = (modelId) => elementStone(modelId, routing.model_colors);
 	const { task_kinds, roles, modes } = routing;
  for (const name of GATE_ROLES) if (promoted(hostPayload.promotion,{cwd:hostPayload.cwd,gate:name})) {
   roles[name].model="gemini-4-neon-xhigh"; roles[name].recommended_level="xhigh";
@@ -427,6 +428,8 @@ export function classifyTask(prompt, hostPayload = {}) {
  if (documentInput) steps.unshift({ role: 'document_input', model: documentInput.model,
   action: act(documentInput.model, 'default', 'single')
    + '; use original Office/ODF input directly when host supports it; conversion only as fallback' });
+ // Every planned step names its element stone next to the model id.
+ for (const step of steps) step.model_stone = stone(step.model);
  // Classification schedules work; pending is never a passed review.
 	const gateResults = [];
 	for (const step of steps) {
@@ -484,8 +487,9 @@ export function classifyTask(prompt, hostPayload = {}) {
 				gate_results: gateResults,
 				kind,
 				size,
-				model,
-				mode,
+model,
+                model_stone: stone(model),
+                mode,
 				reason,
 				routing_note: roleData.note,
 				routing_status: routing.status,
@@ -497,7 +501,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 				min_context_tokens: longContext ? roles.long_context.min_context_tokens : roleData.min_context_tokens ?? null,
 				verified_path: vpath,
 				action,
-				session_notice: notice,
+				session_notice: notice ? `${notice} — ${stone(model)}` : null,
 				prompt: promptField,
 				rules,
 				stt_model: sttModel,

@@ -17,6 +17,19 @@
 		"other": ["ultra"]
 	},
 	"model_aliases_note": "[미측정] Community report (2026-12-01, unverified): Google may ship one capability under many element codenames; leaked tier tests list lite/gluon = flash-lite, hydrogen = flash, argon/carbon/neon/cobalt/krypton = pro, ultra = other. A new element name needs one entry here; unknown `gemini-<n>-<name>` ids fall back to the name pattern (lite/flash/pro) and otherwise classify as `unknown` (doctor warns, no crash).",
+	"model_colors": {
+		"neon": "#FF4E1A",
+		"hydrogen": "#FF5FA2",
+		"argon": "#B66BFF",
+		"krypton": "#CFC4FF",
+		"carbon": "#4A5160",
+		"cobalt": "#2A5BD7",
+		"gluon": "#3DDC84",
+		"lite": "#B8E0C2",
+		"ultra": "#F5C542",
+		"unknown": "#8A93A6"
+	},
+	"model_colors_note": "One hex per element codename (gas-discharge / element colors) plus the unknown fallback. Rendered as plain text `● Neon (#FF4E1A)`; ANSI truecolor only where the surface opts in. No emoji.",
 	"distinct_models": ["carbon", "argon"],
 	"distinct_models_note": "Pro-tier codenames that are NOT the orchestrator model: Carbon runs session-only roles, Argon is retired. Every other pro codename is treated as the same configured pro model (Neon).",
 	"tier_models": {

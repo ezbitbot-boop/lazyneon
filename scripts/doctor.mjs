@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { liveRpcSkipReason, pythonVersionStatus } from './doctor-runtime.mjs';
 import { RULES_FILE_WARN_BYTES, RULES_TOTAL_WARN_BYTES } from "./rules-budget.mjs";
 import { staticPrefix, runtimeContext } from './session_start.mjs';
-import { modelFamily, tierReport } from './model-tiers.mjs';
+import { modelFamily, tierReport, elementStone } from './model-tiers.mjs';
 import { SETTINGS, settings as localSettings } from './settings.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -335,7 +335,8 @@ function modelTiers() {
 	if (unknown.length) warnings.push(`알 수 없는 이름 ${unknown.join(", ")} — model_aliases에 추가하거나 은퇴 목록을 확인한다`);
 	if (retired.length) warnings.push(`은퇴 모델 ${retired.join(", ")} — 2026-11-30 Antigravity에서 제거됨`);
 	if (host?.error) warnings.push(`${host.file} 설정 읽기 실패`);
-	const detail = `${rows.length}개 모델 tier: ${rows.map((r) => `${r.model} (${r.tier})`).join(", ")}${host?.ids?.length ? ` (호스트 설정 ${host.file} 포함)` : ""}`;
+	const colors = routing.model_colors ?? {};
+	const detail = `${rows.length}개 모델 tier: ${rows.map((r) => `${elementStone(r.model, colors)} ${r.model} (${r.tier})`).join(", ")}${host?.ids?.length ? ` (호스트 설정 ${host.file} 포함)` : ""}`;
 	add("antigravity.model_tiers", warnings.length ? "warn" : "ok", warnings.length ? `${detail} — ${warnings.join("; ")}` : detail);
 }
 
