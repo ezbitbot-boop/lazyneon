@@ -10,7 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { elementName, poolPlan } from "../scripts/model-tiers.mjs";
+import { elementName, poolPlan, planCallsPerStep } from "../scripts/model-tiers.mjs";
 import { classifyTask } from "../scripts/classify-task.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,6 +84,23 @@ test("P2-3: an invalid or missing pool config fails closed, never silently disab
 		assert.ok(Array.isArray(plan.config_errors) && plan.config_errors.length > 0, JSON.stringify(routing));
 		assert.match(plan.notice, /fail-closed/, JSON.stringify(routing));
 	}
+});
+
+test("P2-B: a missing or malformed plan_calls_per_step fails closed and never shrinks the estimate to 1", () => {
+	const { plan_calls_per_step: _omit, ...poolNoCalls } = ROUTING.quota_pool;
+	for (const value of [0, -6, "six", 0.5, null, undefined, []]) {
+		const routing = { ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan_calls_per_step: value } };
+		const calls = planCallsPerStep(routing);
+		assert.equal(calls, 6, `fallback for ${String(value)}`); // documented default, never 1
+		const plan = poolPlan([{ model: "gemini-4-carbon-high", calls }], routing);
+		assert.equal(plan.confirmation_required, true, `fail-closed for ${String(value)}`);
+		assert.ok(plan.config_errors.some((e) => e.includes("plan_calls_per_step")), `names the key for ${String(value)}`);
+	}
+	// A missing key is the same failure, and a valid fraction ≥ 1 is honoured.
+	const missing = { ...ROUTING, quota_pool: poolNoCalls };
+	assert.equal(planCallsPerStep(missing), 6);
+	assert.equal(poolPlan([{ model: "gemini-4-carbon-high", calls: planCallsPerStep(missing) }], missing).confirmation_required, true);
+	assert.equal(poolPlan([{ model: "gemini-4-neon-high", calls: 2 }], { ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan_calls_per_step: 2 } }).units, 6);
 });
 
 test("model-routing.json: one weight table, configurable pools, unverified source marked", () => {

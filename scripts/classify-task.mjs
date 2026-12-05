@@ -11,7 +11,7 @@ import { resolveSessionModel } from './session-model.mjs';
  * unmeasured launch-post proposals; routing_status/routing_note expose that fact.
  * verified_path never claims Neon host mapping has been verified.
  */
-import { modelFamily, elementName, elementStone, tierOf, poolPlan, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
+import { modelFamily, elementName, elementStone, tierOf, poolPlan, planCallsPerStep, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
 import { isMainModule } from './is-main.mjs';
 import fs from "node:fs";
 import path from "node:path";
@@ -213,7 +213,8 @@ export function carbonWeightNotice(weights = {}) {
 	return `[가중치] Carbon ≈ ${multiple}x Hydrogen/단계 [미측정, 커뮤니티 보고] / [weight] Carbon ≈ ${multiple}x Hydrogen per step [unmeasured, community report]`;
 }
 // Carbon is identified by its element codename so a renamed Carbon entry needs no routing edit.
-const carbonElement = () => elementName(routingTable().roles?.pixel_art_fix?.model ?? CARBON);
+// Matched as a full family (version included): `gemini-5-carbon-*` or bare `carbon-*` is not Carbon.
+const carbonElement = () => modelFamily(routingTable().roles?.pixel_art_fix?.model ?? CARBON);
 export function getAction(model, roles, roleName, mode, subagentTiers = {}, sessionModel = null) {
  const routing = routingTable();
  const actual = sessionModel ?? "unknown";
@@ -228,7 +229,7 @@ export function getAction(model, roles, roleName, mode, subagentTiers = {}, sess
   }
   return `proceed in session${suffix}`;
  }
- if (elementName(actual) === carbonElement() && elementName(required) === carbonElement()) return `proceed in session${suffix}`;
+ if (modelFamily(actual) === carbonElement() && modelFamily(required) === carbonElement()) return `proceed in session${suffix}`;
  const neon = isOrchestratorModel(required, routing) ? required : roles.default.model;
  const available = Object.values(subagentTiers).some(family => sameConfiguredModel(family, neon, routing));
  return (available ? `delegate: invoke_subagent ${neon}` : `refuse: needs ${neon}; ${SWITCH_TO_NEON}`) + suffix;
@@ -380,7 +381,7 @@ export function classifyTask(prompt, hostPayload = {}) {
     role.note='[미측정] Protected materials: Neon workers; Hydrogen family excluded.';
    }
    // A Carbon role is session-only, and protected work needs a direct Neon session.
-   if(elementName(role.model)===elementName(CARBON)) {
+   if(modelFamily(role.model)===CARBON) {
     role.model='gemini-4-neon-high';
     role.note='[미측정] Protected materials: direct Neon session; Carbon excluded.';
    }
@@ -410,7 +411,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 	const gateRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && isGate(roles, task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const gateSteps = gateRoles.map(role => ({ role, model: roles[role].model, action: act(roles[role].model, role, "single") }));
 	const unverifiedSensitive = hydrogenExcluded && !sessionModel ? "[미확인] 세션 모델 미보고: 민감 작업은 Orchestrator가 아닌 Gemini 4 Neon 단독 세션에서만 한다" : null;
-	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model && elementName(m) !== carbonElement() ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
+	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model && modelFamily(m) !== carbonElement() ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
 	const workerModel = mode === "subagents" ? (isGate(roles, roleName) ? model : roles.parallel_workers.model) : null;
 	const executionRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && ["implementation", "long_execution", "script_first", "mechanical", "pixel_art", "pixel_art_kit"].includes(task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const steps = gateSteps.length ? [
@@ -458,11 +459,11 @@ export function classifyTask(prompt, hostPayload = {}) {
 	// Weekly-pool estimate from the planned steps (config weights, [미측정]; no network call) and the
 	// Carbon weight notice wherever Carbon appears as a step or as the long_context fallback.
 	const plannedModels = steps.map(step => step.model);
-	const callsPerStep = Number(routing.quota_pool?.plan_calls_per_step);
-	const poolEntries = plannedModels.map(model => ({ model, calls: Number.isFinite(callsPerStep) && callsPerStep > 0 ? callsPerStep : 1 }));
+	const callsPerStep = planCallsPerStep(routing);
+	const poolEntries = plannedModels.map(model => ({ model, calls: callsPerStep }));
 	const weeklyPool = poolPlan(poolEntries, routing);
 	const carbonModels = [...new Set([...plannedModels, roleData.fallback, ...gateSteps.map(step => step.model)]
-		.filter(m => typeof m === "string" && elementName(m) === carbonElement()).map(modelFamily))];
+		.filter(m => typeof m === "string" && modelFamily(m) === carbonElement()).map(modelFamily))];
 	const carbonNotice = carbonModels.length ? `${carbonWeightNotice(routing.model_weights)} — ${carbonModels.join(", ")} (medium 유지 / stays medium)` : null;
 
 	// Rules of every matched kind apply (a prompt can be both a count and a forensic verdict), then the common rule.
@@ -510,7 +511,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 				min_context_tokens: longContext ? roles.long_context.min_context_tokens : roleData.min_context_tokens ?? null,
 				verified_path: vpath,
 				action,
-				session_notice: notice ? `${notice} — ${stone(sessionModel ?? "unknown")}` : null,
+				session_notice: notice ? `${notice}; ${stone(sessionModel ?? "unknown")}` : null,
 				prompt: promptField,
 				rules,
 				stt_model: sttModel,

@@ -10,8 +10,9 @@
  * (doctor warns, nothing crashes).
  *
  * The tier table drives display, cost weights and doctor only. Gates and protected work trust one
- * explicit list, `orchestrator_models` (today neon): a pattern-classified or unverified pro codename
- * (cobalt, krypton, gemini-2.5-pro, proton, …) is NOT the orchestrator and refuses those routes.
+ * explicit list, `orchestrator_models` (today the family `gemini-4-neon`): a pattern-classified or
+ * unverified pro codename (cobalt, krypton, gemini-2.5-pro, proton, …) is NOT the orchestrator, and
+ * neither is a differently versioned or prefix-less Neon id (gemini-2.5-neon, bare `neon`).
  */
 
 export const TIERS = Object.freeze(["flash-lite", "flash", "pro", "other"]);
@@ -79,14 +80,29 @@ export function weightOf(model, weights = {}) {
 }
 
 /**
- * True only for explicitly verified orchestrator codenames (`orchestrator_models`, today neon).
- * A `pro` tier or a `pro`-name pattern is not enough: unverified codenames (cobalt, krypton,
- * gemini-2.5-pro, proton, …) are not orchestrators. Gates and protected work therefore refuse them
- * (base behaviour); they keep their tier for display, weight and doctor reporting only.
+ * True only for the explicitly verified orchestrator model families (`orchestrator_models`, today
+ * `gemini-4-neon`). Matching on the element codename alone is not enough: a differently versioned or
+ * prefix-less id (`gemini-2.5-neon`, `gemini-5-neon-high`, bare `neon`) is NOT the verified
+ * orchestrator, and a `pro` tier or `pro`-name pattern (cobalt, krypton, gemini-2.5-pro, proton, …)
+ * never is. Gates and protected work therefore refuse them (base behaviour); they keep their tier for
+ * display, weight and doctor reporting only.
  */
 export function isOrchestratorModel(model, routing = {}) {
 	const listed = routing.orchestrator_models;
-	return Array.isArray(listed) && listed.includes(elementName(model));
+	return Array.isArray(listed) && listed.includes(modelFamily(model));
+}
+
+/** Documented fallback for `quota_pool.plan_calls_per_step` when the key is missing or unreadable. */
+export const DEFAULT_PLAN_CALLS_PER_STEP = 6;
+
+/**
+ * Expected model calls per planned step. A valid config value is a number ≥ 1 (integers and fractions
+ * ≥ 1 are accepted); anything else falls back to `DEFAULT_PLAN_CALLS_PER_STEP` so an unreadable key
+ * never silently shrinks the estimate to one call (`quotaConfigProblems` also flags it → fail closed).
+ */
+export function planCallsPerStep(routing = {}) {
+	const value = Number(routing.quota_pool?.plan_calls_per_step);
+	return Number.isFinite(value) && value >= 1 ? value : DEFAULT_PLAN_CALLS_PER_STEP;
 }
 
 /** Same configured model: same element codename, or two explicitly verified orchestrator codenames. */
@@ -112,9 +128,14 @@ export function quotaConfigProblems(routing = {}) {
 	else if (!(typeof pools[planName] === "number" && Number.isFinite(pools[planName]) && pools[planName] > 0)) problems.push(`quota_pool.pools["${planName}"] 양수 숫자 필요`);
 	const threshold = pool.confirm_threshold_share;
 	if (!(typeof threshold === "number" && Number.isFinite(threshold) && threshold > 0 && threshold <= 1)) problems.push("quota_pool.confirm_threshold_share (0, 1] 범위 숫자 필요");
+	const callsPerStep = pool.plan_calls_per_step;
+	if (!(typeof callsPerStep === "number" && Number.isFinite(callsPerStep) && callsPerStep >= 1)) problems.push("quota_pool.plan_calls_per_step 1 이상 숫자 필요");
 	const weights = routing.model_weights;
-	if (!weights || typeof weights !== "object") problems.push("model_weights 섹션 누락 또는 객체 아님");
-	else for (const [name, value] of Object.entries(weights)) if (typeof value !== "number" || !Number.isFinite(value) || value < 0) problems.push(`model_weights.${name} 0 이상 숫자 필요`);
+	if (!weights || typeof weights !== "object" || Array.isArray(weights)) problems.push("model_weights 섹션 누락·배열·객체 아님");
+	else {
+		if (typeof weights.default !== "number" || !Number.isFinite(weights.default) || weights.default < 0) problems.push("model_weights.default 0 이상 숫자 필요");
+		for (const [name, value] of Object.entries(weights)) if (typeof value !== "number" || !Number.isFinite(value) || value < 0) problems.push(`model_weights.${name} 0 이상 숫자 필요`);
+	}
 	return problems;
 }
 
@@ -174,8 +195,15 @@ export function tierReport(models, routing = {}) {
 	const retired = routing.retired_models ?? [];
 	const families = [...new Set((models ?? []).filter((m) => typeof m === "string" && m).map(modelFamily))].sort();
 	const rows = families.map((model) => ({ model, tier: tierOf(model, aliases) }));
-	// Retired by family string, its "-suffix" variants, or element codename (gemini-4.1-argon, gemini-3.8-flash-preview).
-	const isRetired = (family) => retired.some((r) => family === r || family.startsWith(`${r}-`) || elementName(family) === elementName(r));
+	// Retired by exact family, its known `-preview` variant, or the same element codename at the same
+	// major version (gemini-4.1-argon). Version-inclusive: a newer flash (gemini-5-flash) or a distinct
+	// variant (gemini-3.8-flash-lite, gemini-4-argon-mini) is NOT retired.
+	const major = (family) => /^gemini-(\d+)/.exec(family)?.[1] ?? null;
+	const isRetired = (family) => retired.some((r) => {
+		if (family === r || family === `${r}-preview`) return true;
+		const name = elementName(family);
+		return Boolean(name) && name === elementName(r) && major(family) === major(r);
+	});
 	return {
 		rows,
 		unknown: rows.filter((r) => r.tier === UNKNOWN_TIER).map((r) => r.model),

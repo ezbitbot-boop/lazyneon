@@ -13,7 +13,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { elementName, modelFamily, tierOf, tierReport, isOrchestratorModel, elementStone, quotaConfigProblems, UNKNOWN_COLOR } from "../scripts/model-tiers.mjs";
+import { elementName, modelFamily, tierOf, tierReport, isOrchestratorModel, elementStone, quotaConfigProblems, planCallsPerStep, DEFAULT_PLAN_CALLS_PER_STEP, UNKNOWN_COLOR } from "../scripts/model-tiers.mjs";
 import { classifyTask } from "../scripts/classify-task.mjs";
 import { runtimeContext } from "../scripts/session_start.mjs";
 
@@ -47,11 +47,26 @@ test("tier classifier: unknown gemini ids fall back to the name pattern, never c
 	assert.equal(elementName("gemini-3.8-flash-high"), "flash");
 });
 
-test("only explicitly verified orchestrator codenames are orchestrators", () => {
-	assert.deepEqual(ROUTING.orchestrator_models, ["neon"]);
-	for (const id of ["gemini-4-neon-high", "gemini-4-neon-low", "gemini-4-neon-xhigh"]) assert.equal(isOrchestratorModel(id, ROUTING), true, id);
+test("only the verified orchestrator family is an orchestrator (P2-A)", () => {
+	assert.deepEqual(ROUTING.orchestrator_models, ["gemini-4-neon"]);
+	for (const id of ["gemini-4-neon-high", "gemini-4-neon-low", "gemini-4-neon-xhigh", "gemini-4-neon"]) assert.equal(isOrchestratorModel(id, ROUTING), true, id);
 	// Pro tier or a `pro`-name pattern is not enough: unverified codenames are not orchestrators.
 	for (const id of ["gemini-2.5-pro", "gemini-3-pro", "gemini-3.1-pro-preview", "gemini-4-proton-high", "gemini-4-promethium-high", "gemini-4-cobalt-high", "gemini-4-krypton-medium", "gemini-4-carbon-high", "gemini-4-argon-high", "gemini-4-hydrogen-high", "gemini-4-gluon-low", "gemini-4-ultra-high", "gemini-4-mystery"]) assert.equal(isOrchestratorModel(id, ROUTING), false, id);
+	// P2-A: matching the element codename alone wrongly accepted a different version or a missing prefix.
+	for (const id of ["gemini-2.5-neon", "gemini-3-neon-high", "gemini-4.1-neon", "gemini-4.5-neon-high", "gemini-5-neon-high", "neon", "neon-high", "gemini-4-neon-orchestrator", "Orchestrator (Gemini 4 Neon)"]) assert.equal(isOrchestratorModel(id, ROUTING), false, id);
+});
+
+test("P2-A: versioned or prefix-less Neon sessions never run protected work or Neon gates", () => {
+	for (const session of ["gemini-2.5-neon", "gemini-3-neon-high", "gemini-4.1-neon", "gemini-4.5-neon-high", "gemini-5-neon-high", "neon", "neon-high"]) {
+		const sensitive = classifyTask("개인정보 마스킹해줘", { modelName: session });
+		assert.match(sensitive.action, /^refuse: sensitive task needs a direct Gemini 4 Neon session/, session);
+		assert.equal(sensitive.gate_execution, "neon_session_required", session);
+		assert.match(classifyTask("최종 리뷰해줘", { modelName: session }).action, /^refuse: needs gemini-4-neon-high/, session);
+	}
+	// The exact verified family still passes.
+	const neon = classifyTask("최종 리뷰해줘", { modelName: "gemini-4-neon-high" });
+	assert.match(neon.action, /^proceed in session/);
+	assert.equal(neon.gate_execution, "in_session");
 });
 
 test("P1-1: pattern-classified pro sessions never run orchestrator gates or protected work", () => {
@@ -168,7 +183,7 @@ test("P3-5: retirement is detected by family/element pattern, not exact string o
 test("model-routing.json: one alias table plus orchestrator/retired/tier/color tables", () => {
 	assert.deepEqual(Object.keys(ROUTING.model_aliases).sort(), ["flash", "flash-lite", "other", "pro"]);
 	assert.equal(ROUTING.tier_models.pro, ROUTING.roles.default.model.replace(/-(low|medium|high|xhigh)$/, ""));
-	assert.deepEqual(ROUTING.orchestrator_models, ["neon"]);
+	assert.deepEqual(ROUTING.orchestrator_models, ["gemini-4-neon"]);
 	assert.ok(ROUTING.model_aliases.pro.includes("cobalt") && ROUTING.model_aliases.pro.includes("krypton"));
 	assert.ok(!ROUTING.orchestrator_models.includes("cobalt"));
 	assert.deepEqual(ROUTING.retired_models, ["gemini-4-argon", "gemini-3.8-flash"]);
@@ -178,6 +193,8 @@ test("model-routing.json: one alias table plus orchestrator/retired/tier/color t
 
 test("P2-3: quotaConfigProblems reports every unreadable or missing shape", () => {
 	assert.deepEqual(quotaConfigProblems(ROUTING), []);
+	const { plan_calls_per_step: _omit, ...poolNoCalls } = ROUTING.quota_pool;
+	const { default: _noDefault, ...weightsNoDefault } = ROUTING.model_weights;
 	for (const routing of [
 		{},
 		{ model_weights: ROUTING.model_weights },
@@ -188,7 +205,41 @@ test("P2-3: quotaConfigProblems reports every unreadable or missing shape", () =
 		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, confirm_threshold_share: 0 } },
 		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, pools: { ultra_5x: "325" } } },
 		{ ...ROUTING, model_weights: { ...ROUTING.model_weights, carbon: -6 } },
+		// P2-B: a new quota key must never be silently ignored.
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan_calls_per_step: 0 } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan_calls_per_step: -6 } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan_calls_per_step: "six" } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan_calls_per_step: 0.5 } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan_calls_per_step: null } },
+		{ ...ROUTING, quota_pool: poolNoCalls },
+		// P3-D: a malformed weight table must be visible.
+		{ ...ROUTING, model_weights: [] },
+		{ ...ROUTING, model_weights: weightsNoDefault },
 	]) assert.ok(quotaConfigProblems(routing).length > 0, JSON.stringify(routing));
+	assert.ok(quotaConfigProblems({ ...ROUTING, quota_pool: poolNoCalls }).some((p) => p.includes("plan_calls_per_step")));
+	assert.ok(quotaConfigProblems({ ...ROUTING, model_weights: [] }).some((p) => p.includes("model_weights")));
+	assert.ok(quotaConfigProblems({ ...ROUTING, model_weights: weightsNoDefault }).some((p) => p.includes("model_weights.default")));
+});
+
+test("P2-B: planCallsPerStep falls back to the documented default, never to 1", () => {
+	const { plan_calls_per_step: _omit, ...poolNoCalls } = ROUTING.quota_pool;
+	assert.equal(planCallsPerStep(ROUTING), 6);
+	assert.equal(planCallsPerStep({ quota_pool: poolNoCalls }), 6);
+	assert.equal(planCallsPerStep({ quota_pool: { plan_calls_per_step: 0 } }), 6);
+	assert.equal(planCallsPerStep({ quota_pool: { plan_calls_per_step: -6 } }), 6);
+	assert.equal(planCallsPerStep({ quota_pool: { plan_calls_per_step: "six" } }), 6);
+	assert.equal(planCallsPerStep({ quota_pool: { plan_calls_per_step: 0.5 } }), 6);
+	assert.equal(planCallsPerStep({ quota_pool: { plan_calls_per_step: null } }), 6);
+	assert.equal(planCallsPerStep({ quota_pool: { plan_calls_per_step: 2 } }), 2);
+	assert.equal(DEFAULT_PLAN_CALLS_PER_STEP, 6);
+});
+
+test("P3-A: retirement is version-inclusive, not element-wide", () => {
+	assert.deepEqual(tierReport(["gemini-2.5-flash", "gemini-5-flash", "gemini-3.8-flash-lite", "gemini-4-argon-mini", "gemini-4-hydrogen"], ROUTING).retired, []);
+	assert.deepEqual(
+		tierReport(["gemini-3.8-flash", "gemini-3.8-flash-preview", "gemini-4-argon", "gemini-4.1-argon", "gemini-4-neon-high"], ROUTING).retired,
+		["gemini-3.8-flash", "gemini-3.8-flash-preview", "gemini-4-argon", "gemini-4.1-argon"],
+	);
 });
 
 test("doctor: quota config check reports the shipped config as ok", (t) => {
