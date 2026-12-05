@@ -204,6 +204,8 @@ export function isGate(roles, roleName) {
 export const SWITCH_TO_NEON = "switch the model picker to Gemini 4 Neon (모델 선택기에서 Gemini 4 Neon 선택, Orchestrator 아님)";
 // No subagent tier runs Carbon either: a Carbon role runs only in a Carbon session the user picked.
 const CARBON = "gemini-4-carbon";
+// Short Korean+English weight notice wherever classify-task recommends or switches to Carbon.
+export const CARBON_WEIGHT_NOTICE = "[가중치] Carbon ≈ 6x Hydrogen/스텝 [미측정, 커뮤니티 보고] / [weight] Carbon ≈ 6x Hydrogen per step [unmeasured, community report]";
 // Codename-agnostic: the orchestrator is the configured pro model (neon ≡ cobalt ≡ krypton).
 const carbonElement = () => elementName(routingTable().roles?.pixel_art_fix?.model ?? CARBON);
 export function getAction(model, roles, roleName, mode, subagentTiers = {}, sessionModel = null) {
@@ -444,9 +446,13 @@ export function classifyTask(prompt, hostPayload = {}) {
 	const reason = buildReason(kind, task_kinds, prompt, size);
 	const promptField = verdictRuleVersion(roles, roleName);
 
-	// Weekly-pool estimate from the planned steps (config weights, [미측정]; no network call).
+	// Weekly-pool estimate from the planned steps (config weights, [미측정]; no network call) and the
+	// Carbon weight notice wherever Carbon appears as a step or as the long_context fallback.
 	const plannedModels = steps.map(step => step.model);
 	const weeklyPool = poolPlan(plannedModels, routing);
+	const carbonModels = [...new Set([...plannedModels, roleData.fallback, ...gateSteps.map(step => step.model)]
+		.filter(m => typeof m === "string" && elementName(m) === carbonElement()).map(modelFamily))];
+	const carbonNotice = carbonModels.length ? `${CARBON_WEIGHT_NOTICE} — ${carbonModels.join(", ")} (medium 유지 / stays medium)` : null;
 
 	// Rules of every matched kind apply (a prompt can be both a count and a forensic verdict), then the common rule.
 	const matchedRules = Object.keys(task_kinds)
@@ -471,6 +477,7 @@ export function classifyTask(prompt, hostPayload = {}) {
                 recommended_level: roleData.recommended_level,
                 usage: estimateUsage(longContext ? "long_context" : size, roleData.recommended_level, prompt),
                 weekly_pool: weeklyPool,
+                carbon_notice: carbonNotice,
                 document_input: documentInput,
                 context_policy: longContext ? roles.long_context.context_policy : null,
 				session_model: sessionModel ?? "unknown",
