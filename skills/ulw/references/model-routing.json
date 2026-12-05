@@ -27,6 +27,29 @@
 	},
 	"retired_models": ["gemini-4-argon", "gemini-3.8-flash"],
 	"retired_models_note": "Both leave Antigravity on 2026-11-30 (https://antigravity.google/docs/models); doctor warns when they appear in configured models or host settings.",
+	"model_weights": {
+		"lite": 1,
+		"gluon": 1,
+		"hydrogen": 1,
+		"neon": 3,
+		"cobalt": 3,
+		"krypton": 3,
+		"carbon": 6,
+		"argon": 6,
+		"default": 2
+	},
+	"model_weights_note": "[미측정] Relative weight per step, Hydrogen = 1 baseline; all values are configurable, not measured. Community report (unverified): Carbon (High) costs about 6x Hydrogen per step and can burn 50%+ of an Ultra 5x weekly pool in a day.",
+	"quota_pool": {
+		"plan": "ultra_5x",
+		"pools": {
+			"ultra_5x": 325,
+			"ultra_20x": 1300
+		},
+		"confirm_threshold_share": 0.25,
+		"unit": "weighted step unit (relative, [미측정])",
+		"note": "[미측정] Community report (2026-12-01, unverified): after the reset the Ultra weekly Gemini pool is about 325 API-equivalent units (5x) / 1,300 (20x) and the 5-hour meter no longer caps usage; cache reads count about 0.1x. Change `plan` to ultra_20x or edit `pools`/`confirm_threshold_share` to reconfigure. The estimate shows a share of the weekly pool and requires confirmation above the threshold; it is not a billing measurement.",
+		"source": "one user's measurement report, unverified (owner request TG 3809-3811)"
+	},
 	"roles": {
 		"default": {
 			"model": "gemini-4-neon-high",

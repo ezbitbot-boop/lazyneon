@@ -11,7 +11,7 @@ import { resolveSessionModel } from './session-model.mjs';
  * unmeasured launch-post proposals; routing_status/routing_note expose that fact.
  * verified_path never claims Neon host mapping has been verified.
  */
-import { modelFamily, elementName, tierOf, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
+import { modelFamily, elementName, tierOf, poolPlan, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
 import { isMainModule } from './is-main.mjs';
 import fs from "node:fs";
 import path from "node:path";
@@ -444,6 +444,10 @@ export function classifyTask(prompt, hostPayload = {}) {
 	const reason = buildReason(kind, task_kinds, prompt, size);
 	const promptField = verdictRuleVersion(roles, roleName);
 
+	// Weekly-pool estimate from the planned steps (config weights, [미측정]; no network call).
+	const plannedModels = steps.map(step => step.model);
+	const weeklyPool = poolPlan(plannedModels, routing);
+
 	// Rules of every matched kind apply (a prompt can be both a count and a forensic verdict), then the common rule.
 	const matchedRules = Object.keys(task_kinds)
 		.filter((k) => (scores[k] ?? 0) > 0)
@@ -466,6 +470,7 @@ export function classifyTask(prompt, hostPayload = {}) {
                 delegation: hydrogenExcluded ? "forbidden" : "allowed",
                 recommended_level: roleData.recommended_level,
                 usage: estimateUsage(longContext ? "long_context" : size, roleData.recommended_level, prompt),
+                weekly_pool: weeklyPool,
                 document_input: documentInput,
                 context_policy: longContext ? roles.long_context.context_policy : null,
 				session_model: sessionModel ?? "unknown",

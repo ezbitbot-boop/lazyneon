@@ -1,0 +1,63 @@
+/**
+ * test/weekly-pool.test.mjs
+ *
+ * Weekly-pool awareness (item 1): weighted step estimate against a configurable weekly pool,
+ * confirmation above a configurable threshold. Config weights are [미측정]; no network call.
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { elementName, poolPlan } from "../scripts/model-tiers.mjs";
+import { classifyTask } from "../scripts/classify-task.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ROUTING = JSON.parse(fs.readFileSync(path.join(ROOT, "skills", "ulw", "references", "model-routing.json"), "utf8"));
+const KNOWN = { modelName: "unknown" };
+const weightSum = (models) => models.reduce((sum, model) => sum + (ROUTING.model_weights[elementName(model)] ?? ROUTING.model_weights.default), 0);
+
+test("weekly_pool: weighted step estimate against the configured pool, no confirmation below threshold", () => {
+	const r = classifyTask("이 PR 리뷰해줘", KNOWN);
+	assert.ok(r.weekly_pool, "weekly_pool is part of the plan output");
+	assert.equal(r.weekly_pool.unit, ROUTING.quota_pool.unit);
+	assert.equal(r.weekly_pool.pool, "ultra_5x");
+	assert.equal(r.weekly_pool.pool_units, 325);
+	assert.equal(r.weekly_pool.units, weightSum(r.steps.map((s) => s.model)));
+	assert.equal(r.weekly_pool.share, r.weekly_pool.units / 325);
+	assert.equal(r.weekly_pool.confirm_threshold_share, 0.25);
+	assert.equal(r.weekly_pool.confirmation_required, false);
+	assert.equal(r.weekly_pool.notice, null);
+});
+
+test("weekly_pool: confirmation is required above the configured threshold", () => {
+	const routing = {
+		model_weights: ROUTING.model_weights,
+		quota_pool: { ...ROUTING.quota_pool, plan: "ultra_5x", confirm_threshold_share: 0.01 },
+	};
+	const plan = poolPlan(["gemini-4-carbon-high", "gemini-4-carbon-high", "gemini-4-neon-high"], routing);
+	assert.equal(plan.units, 15);
+	assert.equal(plan.steps, 3);
+	assert.deepEqual(plan.by_model, { carbon: 12, neon: 3 });
+	assert.equal(plan.share_percent, 4.62);
+	assert.equal(plan.confirmation_required, true);
+	assert.match(plan.notice, /사용자 확인이 필요하다/);
+	assert.match(plan.notice, /\[미측정\]/);
+});
+
+test("weekly_pool: the 20x pool is configurable and scales the share", () => {
+	const plan = poolPlan(["gemini-4-neon-high"], { ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan: "ultra_20x" } });
+	assert.equal(plan.pool, "ultra_20x");
+	assert.equal(plan.pool_units, 1300);
+	assert.equal(plan.units, 3);
+});
+
+test("model-routing.json: one weight table, configurable pools, unverified source marked", () => {
+	assert.equal(ROUTING.model_weights.hydrogen, 1);
+	assert.ok(ROUTING.model_weights.carbon >= 6 * ROUTING.model_weights.hydrogen);
+	assert.equal(typeof ROUTING.model_weights.default, "number");
+	assert.match(ROUTING.model_weights_note, /미측정/);
+	assert.match(ROUTING.quota_pool.source, /unverified/);
+	for (const pool of ["ultra_5x", "ultra_20x"]) assert.equal(typeof ROUTING.quota_pool.pools[pool], "number", pool);
+});
