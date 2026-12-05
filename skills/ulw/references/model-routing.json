@@ -10,6 +10,62 @@
 		"pro": "gemini-4-hydrogen",
 		"inherit": "session model"
 	},
+	"model_aliases": {
+		"flash-lite": ["lite", "gluon"],
+		"flash": ["hydrogen"],
+		"pro": ["argon", "carbon", "neon", "cobalt", "krypton"],
+		"other": ["ultra"]
+	},
+	"model_aliases_note": "[미측정] Community report (2026-12-01, unverified): Google may ship one capability under many element codenames; leaked tier tests list lite/gluon = flash-lite, hydrogen = flash, argon/carbon/neon/cobalt/krypton = pro, ultra = other. A new element name needs one entry here; unknown `gemini-<n>-<name>` ids fall back to the name pattern (lite/flash/pro) and otherwise classify as `unknown` (doctor warns, no crash).",
+	"model_colors": {
+		"neon": "#FF4E1A",
+		"hydrogen": "#FF5FA2",
+		"argon": "#B66BFF",
+		"krypton": "#CFC4FF",
+		"carbon": "#4A5160",
+		"cobalt": "#2A5BD7",
+		"gluon": "#3DDC84",
+		"lite": "#B8E0C2",
+		"ultra": "#F5C542",
+		"unknown": "#8A93A6"
+	},
+	"model_colors_note": "One hex per element codename (gas-discharge / element colors) plus the unknown fallback. Rendered as plain text `● Neon (#FF4E1A)`; ANSI truecolor only where the surface opts in. No emoji.",
+	"orchestrator_models": ["gemini-4-neon"],
+	"orchestrator_models_note": "The only family verified as the orchestrator (owner decision 2026-12-06). Gates, protected work (PII, security audit, forensic verdict, evidence) and `verifiedPath` accept ONLY these families, matched with the thinking suffix stripped: a pro tier, a `pro`-name pattern (gemini-2.5-pro, gemini-3.1-pro-preview, proton, promethium), an unverified pro codename (carbon, argon, cobalt, krypton) or a differently versioned / prefix-less Neon id (gemini-2.5-neon, gemini-5-neon-high, bare `neon`, `neon-high`) is NOT the orchestrator and refuses those routes until an owner adds the exact family here.",
+	"tier_models": {
+		"flash-lite": null,
+		"flash": "gemini-4-hydrogen",
+		"pro": "gemini-4-neon",
+		"other": null
+	},
+	"tier_models_note": "Display/config summary only: doctor lists these families with their tier. Routing does NOT read `tier_models` to pick a model — roles carry explicit model ids, and the orchestrator is `orchestrator_models`. Changing the default pro model still means editing `roles.*.model` in this file.",
+	"retired_models": ["gemini-4-argon", "gemini-3.8-flash"],
+	"retired_models_note": "Both leave Antigravity on 2026-11-30 (https://antigravity.google/docs/models); doctor warns when they appear in configured models or host settings.",
+	"model_weights": {
+		"lite": 1,
+		"gluon": 1,
+		"hydrogen": 1,
+		"neon": 3,
+		"cobalt": 3,
+		"krypton": 3,
+		"carbon": 6,
+		"argon": 6,
+		"default": 2
+	},
+	"model_weights_note": "[미측정] Relative weight per step, Hydrogen = 1 baseline; all values are configurable, not measured. Community report (unverified): Carbon (High) costs about 6x Hydrogen per step and can burn 50%+ of an Ultra 5x weekly pool in a day.",
+	"quota_pool": {
+		"plan": "ultra_5x",
+		"pools": {
+			"ultra_5x": 325,
+			"ultra_20x": 1300
+		},
+		"confirm_threshold_share": 0.1,
+		"plan_calls_per_step": 6,
+		"unit": "weighted call unit (relative, [미측정])",
+		"note": "[미측정] Units are expected model calls: one planned step is counted as `plan_calls_per_step` calls (plan/execute/verify turns) times its model weight. Community report (2026-12-01, unverified): after the reset the Ultra weekly Gemini pool is about 325 API-equivalent units (5x) / 1,300 (20x) and the 5-hour meter no longer caps usage; cache reads count about 0.1x. Change `plan` to ultra_20x or edit `pools`/`confirm_threshold_share`/`plan_calls_per_step` to reconfigure. The estimate is a LOWER bound (subagent lane × wave fan-out is not expanded separately) and shows a share of the weekly pool; it requires confirmation above the threshold and is not a billing measurement. `confirm_threshold_share` must be a number in (0, 1]; 0 or a malformed value fails closed (confirmation stays on) instead of turning it off. `plan_calls_per_step` must be a number ≥ 1; a missing or malformed value falls back to 6 and fails closed the same way.",
+		"confirm_threshold_note": "Share of the weekly pool that needs user confirmation. Default 0.10: with plan_calls_per_step = 6 a single-step review (`이 PR 리뷰해줘`, one Neon step) stays below it, while any plan the gate splits into two or more Neon steps (`최종 리뷰해줘`, `보안 감사해줘`) or that adds a Carbon step (a Carbon game kit, a two-stage pixel-art job, a 4-lane fan-out) crosses it.",
+		"source": "one user's measurement report, unverified (owner request TG 3809-3811)"
+	},
 	"roles": {
 		"default": {
 			"model": "gemini-4-neon-high",

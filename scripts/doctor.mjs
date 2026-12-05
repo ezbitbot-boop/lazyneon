@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { liveRpcSkipReason, pythonVersionStatus } from './doctor-runtime.mjs';
 import { RULES_FILE_WARN_BYTES, RULES_TOTAL_WARN_BYTES } from "./rules-budget.mjs";
 import { staticPrefix, runtimeContext } from './session_start.mjs';
+import { modelFamily, tierReport, elementStone, quotaConfigProblems } from './model-tiers.mjs';
 import { SETTINGS, settings as localSettings } from './settings.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -248,52 +249,113 @@ function findKey(node, key, depth = 0) {
 	return undefined;
 }
 
-function modelProvider() {
+function modelSettingsCandidates() {
 	const home = process.env.HOME || process.env.USERPROFILE || "";
-	const candidates = [
+	return [
 		join(home, ".gemini", "settings.json"),
 		join(home, ".gemini", "config", "config.json"),
 		join(home, ".gemini", "antigravity", "settings.json"),
 		join(home, ".antigravity", "settings.json"),
 	];
-	for (const file of candidates) {
+}
+
+/** Model ids under customModelsConfig; skips non-model strings. */
+function collectModelIds(mappings) {
+	const found = new Set();
+	const walk = (node) => {
+		if (!node || typeof node !== "object") return;
+		for (const [key, value] of Object.entries(node)) {
+			if (["id", "model", "modelId"].includes(key) && typeof value === "string") {
+				const id = value.replace(/^gemini-api:\/\//, "");
+				if (/^gemini-[a-z0-9.-]+$/.test(id)) found.add(id);
+			}
+			walk(value);
+		}
+	};
+	walk(mappings);
+	return found;
+}
+
+/** First host settings file that carries a modelProvider: {file, provider, ids} or {file, error}. */
+function hostModelSettings() {
+	for (const file of modelSettingsCandidates()) {
 		if (!existsSync(file)) continue;
-		let text;
 		let data;
 		try {
-			text = readFileSync(file, "utf8");
-			data = JSON.parse(text);
+			data = JSON.parse(readFileSync(file, "utf8"));
 		} catch {
-			add("antigravity.model_provider", "warn", `[미확인] ${file}: 설정 읽기/JSON 파싱 실패`);
-			return;
+			return { file, error: true };
 		}
 		const provider = findKey(data, "modelProvider");
 		if (provider === undefined) continue;
-		const routing = JSON.parse(readFileSync(join(root, "skills", "ulw", "references", "model-routing.json"), "utf8"));
-		const family = routing.roles.default.model.replace(/-(low|medium|high|xhigh)$/, "");
-		const mappings = findKey(data, "customModelsConfig");
-		const found = new Set();
-		function collect(node) {
-			if (!node || typeof node !== "object") return;
-			for (const [key, value] of Object.entries(node)) {
-				if (["id", "model", "modelId"].includes(key) && typeof value === "string") {
-					const id = value.replace(/^gemini-api:\/\//, "");
-					if (/^gemini-[a-z0-9.-]+$/.test(id)) found.add(id);
-				}
-				collect(value);
-			}
-		}
-		collect(mappings);
-		const mapped = [...found].some((id) => id.replace(/-(low|medium|high|xhigh)$/, "") === family);
-		const detail = `${file}: modelProvider=${typeof provider === "string" ? provider : "set"}; 발견한 모델: ${[...found].join(", ") || "없음"}`;
-		if (provider === "gemini" && !mapped) {
-			add("antigravity.model_provider", "warn", `${detail}; LazyNeon 기본 ${family} 매핑 필요 — 다른 모델로 폴백할 수 있음. customModelsConfig에 gemini-api://${family} 등록`);
-			return;
-		}
-		add("antigravity.model_provider", "ok", detail);
+		return { file, provider, ids: [...collectModelIds(findKey(data, "customModelsConfig"))] };
+	}
+	return null;
+}
+
+function modelProvider() {
+	const host = hostModelSettings();
+	if (!host) {
+		add("antigravity.model_provider", "skip", "[미확인] 후보 설정 파일에 modelProvider 없음; 런타임 인증 모드 미검사");
 		return;
 	}
-	add("antigravity.model_provider", "skip", "[미확인] 후보 설정 파일에 modelProvider 없음; 런타임 인증 모드 미검사");
+	if (host.error) {
+		add("antigravity.model_provider", "warn", `[미확인] ${host.file}: 설정 읽기/JSON 파싱 실패`);
+		return;
+	}
+	const routing = JSON.parse(readFileSync(join(root, "skills", "ulw", "references", "model-routing.json"), "utf8"));
+	const family = modelFamily(routing.roles.default.model);
+	const found = host.ids;
+	const mapped = found.some((id) => modelFamily(id) === family);
+	const detail = `${host.file}: modelProvider=${typeof host.provider === "string" ? host.provider : "set"}; 발견한 모델: ${found.join(", ") || "없음"}`;
+	if (host.provider === "gemini" && !mapped) {
+		add("antigravity.model_provider", "warn", `${detail}; LazyNeon 기본 ${family} 매핑 필요 — 다른 모델로 폴백할 수 있음. customModelsConfig에 gemini-api://${family} 등록`);
+		return;
+	}
+	add("antigravity.model_provider", "ok", detail);
+}
+
+// Element codenames: list every configured model with its tier; warn on unknown or retired names.
+function modelTiers() {
+	let routing;
+	try {
+		routing = JSON.parse(readFileSync(join(root, "skills", "ulw", "references", "model-routing.json"), "utf8"));
+	} catch (e) {
+		add("antigravity.model_tiers", "fail", `model-routing.json 읽기 실패: ${e.message}`);
+		return;
+	}
+	const configured = [];
+	for (const role of Object.values(routing.roles ?? {})) for (const field of ["model", "fallback"]) if (typeof role[field] === "string") configured.push(role[field]);
+	for (const family of Object.values(routing.subagent_tiers ?? {})) if (typeof family === "string" && /^gemini-/.test(family)) configured.push(family);
+	for (const family of Object.values(routing.tier_models ?? {})) if (typeof family === "string") configured.push(family);
+	const host = hostModelSettings();
+	if (host?.ids?.length) configured.push(...host.ids);
+	const { rows, unknown, retired } = tierReport(configured, routing);
+	const warnings = [];
+	if (unknown.length) warnings.push(`알 수 없는 이름 ${unknown.join(", ")} — model_aliases에 추가하거나 은퇴 목록을 확인한다`);
+	if (retired.length) warnings.push(`은퇴 모델 ${retired.join(", ")} — 2026-11-30 Antigravity에서 제거됨`);
+	if (host?.error) warnings.push(`${host.file} 설정 읽기 실패`);
+	const colors = routing.model_colors ?? {};
+	const detail = `${rows.length}개 모델 tier: ${rows.map((r) => `${elementStone(r.model, colors)} ${r.model} (${r.tier})`).join(", ")}${host?.ids?.length ? ` (호스트 설정 ${host.file} 포함)` : ""}`;
+	add("antigravity.model_tiers", warnings.length ? "warn" : "ok", warnings.length ? `${detail} — ${warnings.join("; ")}` : detail);
+}
+
+// Weekly-pool config: unreadable quota_pool/model_weights must be visible, because the classifier then
+// fails closed (confirmation stays on) instead of silently disabling the check.
+function quotaConfig() {
+	let routing;
+	try {
+		routing = JSON.parse(readFileSync(join(root, "skills", "ulw", "references", "model-routing.json"), "utf8"));
+	} catch (e) {
+		add("antigravity.quota_config", "fail", `model-routing.json 읽기 실패: ${e.message}`);
+		return;
+	}
+	const problems = quotaConfigProblems(routing);
+	const pool = routing.quota_pool ?? {};
+	const plan = pool.plan ?? Object.keys(pool.pools ?? {})[0] ?? "?";
+	const threshold = typeof pool.confirm_threshold_share === "number" ? `${Number((pool.confirm_threshold_share * 100).toFixed(2))}%` : "?";
+	const detail = `quota_pool ${plan}=${pool.pools?.[plan] ?? "?"}단위, 임계 ${threshold}, 단계당 호출 ${pool.plan_calls_per_step ?? "?"}`;
+	add("antigravity.quota_config", problems.length ? "warn" : "ok", problems.length ? `${detail} — 설정 오류: ${problems.join("; ")}` : detail);
 }
 
 // 규칙 파일이 호스트 토큰 예산을 넘으면 잘리지 않고 통째로 빠진다(antigravity-cli #1254: 118,908B → 0 주입,
@@ -573,7 +635,7 @@ if (isMainModule(import.meta.url)) {
 const companion=companionStatus();
 add('companion',companion.installed&&!companion.compatible?'warn':'ok',companionLine(companion));
 const slow = [];
-for (const fn of [nodeVersion, localConfig, pythonVersion, hooksWiring, skillsFrontmatter, skillsRoutingCoverage, skillsScriptRefs, skillsSourceReceipts, manifestVersions, scopeLock, modelProvider, rulesBudget, descriptionColons, liveRpcCheck]) {
+for (const fn of [nodeVersion, localConfig, pythonVersion, hooksWiring, skillsFrontmatter, skillsRoutingCoverage, skillsScriptRefs, skillsSourceReceipts, manifestVersions, scopeLock, modelProvider, modelTiers, quotaConfig, rulesBudget, descriptionColons, liveRpcCheck]) {
 	const t0 = Date.now();
 	fn();
 	const ms = Date.now() - t0;

@@ -11,6 +11,7 @@ import { resolveSessionModel } from './session-model.mjs';
  * unmeasured launch-post proposals; routing_status/routing_note expose that fact.
  * verified_path never claims Neon host mapping has been verified.
  */
+import { modelFamily, elementName, elementStone, tierOf, poolPlan, planCallsPerStep, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
 import { isMainModule } from './is-main.mjs';
 import fs from "node:fs";
 import path from "node:path";
@@ -178,16 +179,17 @@ function classifySize(prompt, modes) {
 	return "single";
 }
 
-/** Neon tier mapping is proposed, not runtime-verified. Neon is the only orchestrator family. */
+// Routing tables are read once per process; every tier/codename decision below reads them.
+let cachedRouting = null;
+const routingTable = () => (cachedRouting ??= loadRouting());
+
+/** Neon tier mapping is proposed, not runtime-verified. The orchestrator is the configured pro model. */
 function verifiedPath(model) {
-	if (modelFamily(model) === "gemini-4-neon") return "unverified-neon";
+	if (isOrchestratorModel(model, routingTable())) return "unverified-neon";
 	return "unverified-nested";
 }
 
-/** Model id without its thinking-level suffix: "gemini-4-neon-high" → "gemini-4-neon". */
-export function modelFamily(model) {
-	return (model ?? "").replace(/-(low|medium|high|xhigh)$/, "");
-}
+export { modelFamily };
 
 const LEVELS = ["low", "medium", "high", "xhigh"];
 export function thinkingTier(model) {
@@ -202,22 +204,34 @@ export function isGate(roles, roleName) {
 export const SWITCH_TO_NEON = "switch the model picker to Gemini 4 Neon (모델 선택기에서 Gemini 4 Neon 선택, Orchestrator 아님)";
 // No subagent tier runs Carbon either: a Carbon role runs only in a Carbon session the user picked.
 const CARBON = "gemini-4-carbon";
+// Short Korean+English weight notice wherever classify-task recommends or switches to Carbon.
+// The multiple comes from one source, model_weights (Carbon / Hydrogen), so the notice cannot drift.
+export function carbonWeightNotice(weights = {}) {
+	const hydrogen = typeof weights.hydrogen === "number" && weights.hydrogen > 0 ? weights.hydrogen : 1;
+	const carbon = typeof weights.carbon === "number" && weights.carbon >= 0 ? weights.carbon : hydrogen;
+	const multiple = Number((carbon / hydrogen).toFixed(2));
+	return `[가중치] Carbon ≈ ${multiple}x Hydrogen/단계 [미측정, 커뮤니티 보고] / [weight] Carbon ≈ ${multiple}x Hydrogen per step [unmeasured, community report]`;
+}
+// Carbon is identified by its element codename so a renamed Carbon entry needs no routing edit.
+// Matched as a full family (version included): `gemini-5-carbon-*` or bare `carbon-*` is not Carbon.
+const carbonElement = () => modelFamily(routingTable().roles?.pixel_art_fix?.model ?? CARBON);
 export function getAction(model, roles, roleName, mode, subagentTiers = {}, sessionModel = null) {
+ const routing = routingTable();
  const actual = sessionModel ?? "unknown";
  const required = roles[roleName]?.model ?? model;
  const suffix = ruleSuffix(roles, roleName);
  // Unknown host reports never block ordinary work; never call scheduling a PASS.
- if (actual === 'unknown' || modelFamily(actual) === 'gemini-4-neon') {
+ if (actual === 'unknown' || isOrchestratorModel(actual, routing)) {
   if (mode === 'subagents' && !isGate(roles, roleName) && roleName !== 'long_context') {
    const target = roles.parallel_workers.model;
-   const tier = Object.entries(subagentTiers).find(([,family]) => family === modelFamily(target))?.[0];
-   if (tier) return `delegate via invoke_subagent Model: "${tier}" (${modelFamily(target)} fan-out)${suffix}`;
+   const label = Object.entries(subagentTiers).find(([key, family]) => elementName(family) === elementName(target) || key === tierOf(target, routing.model_aliases))?.[0];
+   if (label) return `delegate via invoke_subagent Model: "${label}" (${modelFamily(target)} fan-out)${suffix}`;
   }
   return `proceed in session${suffix}`;
  }
- if (modelFamily(actual) === CARBON && modelFamily(required) === CARBON) return `proceed in session${suffix}`;
- const neon = modelFamily(required) === 'gemini-4-neon' ? required : roles.default.model;
- const available = Object.values(subagentTiers).includes(modelFamily(neon));
+ if (modelFamily(actual) === carbonElement() && modelFamily(required) === carbonElement()) return `proceed in session${suffix}`;
+ const neon = isOrchestratorModel(required, routing) ? required : roles.default.model;
+ const available = Object.values(subagentTiers).some(family => sameConfiguredModel(family, neon, routing));
  return (available ? `delegate: invoke_subagent ${neon}` : `refuse: needs ${neon}; ${SWITCH_TO_NEON}`) + suffix;
 }
 
@@ -232,7 +246,7 @@ function carbonFixAction(sessionModel) {
 export function sensitiveAction(roles, roleName, sessionModel = null) {
  const suffix = ruleSuffix(roles, roleName);
  const actual = sessionModel ?? "unknown";
- if (actual !== "unknown" && (modelFamily(actual) !== "gemini-4-neon" || /orchestrator/i.test(actual)))
+ if (actual !== "unknown" && (!isOrchestratorModel(actual, routingTable()) || /orchestrator/i.test(actual)))
   return `refuse: sensitive task needs a direct Gemini 4 Neon session (no subagents, no Orchestrator); ${SWITCH_TO_NEON}${suffix}`;
  return `proceed in session${suffix}`;
 }
@@ -312,7 +326,7 @@ function ruleSuffix(roles, roleName) {
  */
 export function sessionNotice(model, roles, sessionModel = null) {
 	const actual = sessionModel ?? "unknown";
-	if (modelFamily(actual) === 'gemini-4-neon' && thinkingTier(actual) === 2 && thinkingTier(model) === 3) return 'xhigh 권장, high로 진행';
+	if (isOrchestratorModel(actual, routingTable()) && thinkingTier(actual) === 2 && thinkingTier(model) === 3) return 'xhigh 권장, high로 진행';
  if (thinkingTier(actual) < 0 || thinkingTier(model) < 0) return `[미확인] thinking level: session=${actual ?? "unknown"}, required=${model}`;
 	if (modelFamily(actual) !== modelFamily(model) || thinkingTier(actual) < thinkingTier(model)) return `세션 ${actual}; 필요 ${model} — 요구 모델/사고 수준 미달`;
 	if (thinkingTier(actual) > thinkingTier(model)) return `세션 ${actual}; 권장 ${model} — 필요 이상의 사고 수준: 비용 증가 [미측정]`;
@@ -334,6 +348,7 @@ function buildReason(kind, taskKinds, prompt, size) {
 
 export function classifyTask(prompt, hostPayload = {}) {
 	const routing = loadRouting();
+	const stone = (modelId) => elementStone(modelId, routing.model_colors);
 	const { task_kinds, roles, modes } = routing;
  for (const name of GATE_ROLES) if (promoted(hostPayload.promotion,{cwd:hostPayload.cwd,gate:name})) {
   roles[name].model="gemini-4-neon-xhigh"; roles[name].recommended_level="xhigh";
@@ -396,7 +411,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 	const gateRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && isGate(roles, task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const gateSteps = gateRoles.map(role => ({ role, model: roles[role].model, action: act(roles[role].model, role, "single") }));
 	const unverifiedSensitive = hydrogenExcluded && !sessionModel ? "[미확인] 세션 모델 미보고: 민감 작업은 Orchestrator가 아닌 Gemini 4 Neon 단독 세션에서만 한다" : null;
-	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model && modelFamily(m) !== CARBON ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
+	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model && modelFamily(m) !== carbonElement() ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
 	const workerModel = mode === "subagents" ? (isGate(roles, roleName) ? model : roles.parallel_workers.model) : null;
 	const executionRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && ["implementation", "long_execution", "script_first", "mechanical", "pixel_art", "pixel_art_kit"].includes(task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const steps = gateSteps.length ? [
@@ -420,6 +435,8 @@ export function classifyTask(prompt, hostPayload = {}) {
  if (documentInput) steps.unshift({ role: 'document_input', model: documentInput.model,
   action: act(documentInput.model, 'default', 'single')
    + '; use original Office/ODF input directly when host supports it; conversion only as fallback' });
+ // Every planned step names its element stone next to the model id.
+ for (const step of steps) step.model_stone = stone(step.model);
  // Classification schedules work; pending is never a passed review.
 	const gateResults = [];
 	for (const step of steps) {
@@ -438,6 +455,16 @@ export function classifyTask(prompt, hostPayload = {}) {
 
 	const reason = buildReason(kind, task_kinds, prompt, size);
 	const promptField = verdictRuleVersion(roles, roleName);
+
+	// Weekly-pool estimate from the planned steps (config weights, [미측정]; no network call) and the
+	// Carbon weight notice wherever Carbon appears as a step or as the long_context fallback.
+	const plannedModels = steps.map(step => step.model);
+	const callsPerStep = planCallsPerStep(routing);
+	const poolEntries = plannedModels.map(model => ({ model, calls: callsPerStep }));
+	const weeklyPool = poolPlan(poolEntries, routing);
+	const carbonModels = [...new Set([...plannedModels, roleData.fallback, ...gateSteps.map(step => step.model)]
+		.filter(m => typeof m === "string" && modelFamily(m) === carbonElement()).map(modelFamily))];
+	const carbonNotice = carbonModels.length ? `${carbonWeightNotice(routing.model_weights)} — ${carbonModels.join(", ")} (medium 유지 / stays medium)` : null;
 
 	// Rules of every matched kind apply (a prompt can be both a count and a forensic verdict), then the common rule.
 	const matchedRules = Object.keys(task_kinds)
@@ -461,6 +488,8 @@ export function classifyTask(prompt, hostPayload = {}) {
                 delegation: hydrogenExcluded ? "forbidden" : "allowed",
                 recommended_level: roleData.recommended_level,
                 usage: estimateUsage(longContext ? "long_context" : size, roleData.recommended_level, prompt),
+                weekly_pool: weeklyPool,
+                carbon_notice: carbonNotice,
                 document_input: documentInput,
                 context_policy: longContext ? roles.long_context.context_policy : null,
 				session_model: sessionModel ?? "unknown",
@@ -468,7 +497,9 @@ export function classifyTask(prompt, hostPayload = {}) {
 				kind,
 				size,
 				model,
-				mode,
+                model_stone: stone(model),
+                session_model_stone: stone(sessionModel ?? "unknown"),
+                mode,
 				reason,
 				routing_note: roleData.note,
 				routing_status: routing.status,
@@ -480,7 +511,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 				min_context_tokens: longContext ? roles.long_context.min_context_tokens : roleData.min_context_tokens ?? null,
 				verified_path: vpath,
 				action,
-				session_notice: notice,
+				session_notice: notice ? `${notice}; ${stone(sessionModel ?? "unknown")}` : null,
 				prompt: promptField,
 				rules,
 				stt_model: sttModel,
