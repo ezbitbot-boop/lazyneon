@@ -225,6 +225,10 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 | `sensitive` | `pii_inject_docfmt` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `long_context` | `long_context` | `gemini-4-neon-high` | `gemini-4-carbon-medium` |
 
+### Cache-stable prompt prefix (2026-12-06)
+
+The plugin injects no static rules text (`staticPrefix()` is empty; host rules/skill loaders own it). Its own `runtimeContext()` block emits stable content first (header, companion, plugin version/commit, config, workspace, session model, budget, usage) and dynamic state next (`ulw-scope.md`, `pins.md`, handoff), with the per-run UTC clock last. Handoff interaction ids are volatile and sit with the dynamic tail. Worker prompts follow the same rule: rules → skill → brief in fixed order, and per-run values (clock, random/interaction ids) at the end, never in the cached prefix. This keeps the byte-identical prefix eligible for the 4-Zone implicit cache (`≥4,096 tokens`, 95% discount; rule 9 in `rules/AGENTS.md`).
+
 Size (`single` / `subagents`): (1) ≥3 code-file paths in the prompt (e.g. `src/a.ts src/b.ts src/c.ts`) → subagents; (2) explicit file count ≥3 ("3 files", "3개 파일") → subagents; (3) `modes.subagents.size_signals` keywords ("parallel", "독립적", "여러 파일") → subagents; otherwise single.
 
 **Verified paths inside a /ulw session:**
