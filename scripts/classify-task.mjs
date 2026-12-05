@@ -11,6 +11,7 @@ import { resolveSessionModel } from './session-model.mjs';
  * unmeasured launch-post proposals; routing_status/routing_note expose that fact.
  * verified_path never claims Neon host mapping has been verified.
  */
+import { modelFamily, elementName, tierOf, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
 import { isMainModule } from './is-main.mjs';
 import fs from "node:fs";
 import path from "node:path";
@@ -178,16 +179,17 @@ function classifySize(prompt, modes) {
 	return "single";
 }
 
-/** Neon tier mapping is proposed, not runtime-verified. Neon is the only orchestrator family. */
+// Routing tables are read once per process; every tier/codename decision below reads them.
+let cachedRouting = null;
+const routingTable = () => (cachedRouting ??= loadRouting());
+
+/** Neon tier mapping is proposed, not runtime-verified. The orchestrator is the configured pro model. */
 function verifiedPath(model) {
-	if (modelFamily(model) === "gemini-4-neon") return "unverified-neon";
+	if (isOrchestratorModel(model, routingTable())) return "unverified-neon";
 	return "unverified-nested";
 }
 
-/** Model id without its thinking-level suffix: "gemini-4-neon-high" → "gemini-4-neon". */
-export function modelFamily(model) {
-	return (model ?? "").replace(/-(low|medium|high|xhigh)$/, "");
-}
+export { modelFamily };
 
 const LEVELS = ["low", "medium", "high", "xhigh"];
 export function thinkingTier(model) {
@@ -202,22 +204,25 @@ export function isGate(roles, roleName) {
 export const SWITCH_TO_NEON = "switch the model picker to Gemini 4 Neon (모델 선택기에서 Gemini 4 Neon 선택, Orchestrator 아님)";
 // No subagent tier runs Carbon either: a Carbon role runs only in a Carbon session the user picked.
 const CARBON = "gemini-4-carbon";
+// Codename-agnostic: the orchestrator is the configured pro model (neon ≡ cobalt ≡ krypton).
+const carbonElement = () => elementName(routingTable().roles?.pixel_art_fix?.model ?? CARBON);
 export function getAction(model, roles, roleName, mode, subagentTiers = {}, sessionModel = null) {
+ const routing = routingTable();
  const actual = sessionModel ?? "unknown";
  const required = roles[roleName]?.model ?? model;
  const suffix = ruleSuffix(roles, roleName);
  // Unknown host reports never block ordinary work; never call scheduling a PASS.
- if (actual === 'unknown' || modelFamily(actual) === 'gemini-4-neon') {
+ if (actual === 'unknown' || isOrchestratorModel(actual, routing)) {
   if (mode === 'subagents' && !isGate(roles, roleName) && roleName !== 'long_context') {
    const target = roles.parallel_workers.model;
-   const tier = Object.entries(subagentTiers).find(([,family]) => family === modelFamily(target))?.[0];
-   if (tier) return `delegate via invoke_subagent Model: "${tier}" (${modelFamily(target)} fan-out)${suffix}`;
+   const label = Object.entries(subagentTiers).find(([key, family]) => elementName(family) === elementName(target) || key === tierOf(target, routing.model_aliases))?.[0];
+   if (label) return `delegate via invoke_subagent Model: "${label}" (${modelFamily(target)} fan-out)${suffix}`;
   }
   return `proceed in session${suffix}`;
  }
- if (modelFamily(actual) === CARBON && modelFamily(required) === CARBON) return `proceed in session${suffix}`;
- const neon = modelFamily(required) === 'gemini-4-neon' ? required : roles.default.model;
- const available = Object.values(subagentTiers).includes(modelFamily(neon));
+ if (elementName(actual) === carbonElement() && elementName(required) === carbonElement()) return `proceed in session${suffix}`;
+ const neon = isOrchestratorModel(required, routing) ? required : roles.default.model;
+ const available = Object.values(subagentTiers).some(family => sameConfiguredModel(family, neon, routing));
  return (available ? `delegate: invoke_subagent ${neon}` : `refuse: needs ${neon}; ${SWITCH_TO_NEON}`) + suffix;
 }
 
@@ -232,7 +237,7 @@ function carbonFixAction(sessionModel) {
 export function sensitiveAction(roles, roleName, sessionModel = null) {
  const suffix = ruleSuffix(roles, roleName);
  const actual = sessionModel ?? "unknown";
- if (actual !== "unknown" && (modelFamily(actual) !== "gemini-4-neon" || /orchestrator/i.test(actual)))
+ if (actual !== "unknown" && (!isOrchestratorModel(actual, routingTable()) || /orchestrator/i.test(actual)))
   return `refuse: sensitive task needs a direct Gemini 4 Neon session (no subagents, no Orchestrator); ${SWITCH_TO_NEON}${suffix}`;
  return `proceed in session${suffix}`;
 }
@@ -312,7 +317,7 @@ function ruleSuffix(roles, roleName) {
  */
 export function sessionNotice(model, roles, sessionModel = null) {
 	const actual = sessionModel ?? "unknown";
-	if (modelFamily(actual) === 'gemini-4-neon' && thinkingTier(actual) === 2 && thinkingTier(model) === 3) return 'xhigh 권장, high로 진행';
+	if (isOrchestratorModel(actual, routingTable()) && thinkingTier(actual) === 2 && thinkingTier(model) === 3) return 'xhigh 권장, high로 진행';
  if (thinkingTier(actual) < 0 || thinkingTier(model) < 0) return `[미확인] thinking level: session=${actual ?? "unknown"}, required=${model}`;
 	if (modelFamily(actual) !== modelFamily(model) || thinkingTier(actual) < thinkingTier(model)) return `세션 ${actual}; 필요 ${model} — 요구 모델/사고 수준 미달`;
 	if (thinkingTier(actual) > thinkingTier(model)) return `세션 ${actual}; 권장 ${model} — 필요 이상의 사고 수준: 비용 증가 [미측정]`;
@@ -366,7 +371,7 @@ export function classifyTask(prompt, hostPayload = {}) {
     role.note='[미측정] Protected materials: Neon workers; Hydrogen family excluded.';
    }
    // A Carbon role is session-only, and protected work needs a direct Neon session.
-   if(modelFamily(role.model)===CARBON) {
+   if(elementName(role.model)===elementName(CARBON)) {
     role.model='gemini-4-neon-high';
     role.note='[미측정] Protected materials: direct Neon session; Carbon excluded.';
    }
@@ -396,7 +401,7 @@ export function classifyTask(prompt, hostPayload = {}) {
 	const gateRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && isGate(roles, task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const gateSteps = gateRoles.map(role => ({ role, model: roles[role].model, action: act(roles[role].model, role, "single") }));
 	const unverifiedSensitive = hydrogenExcluded && !sessionModel ? "[미확인] 세션 모델 미보고: 민감 작업은 Orchestrator가 아닌 Gemini 4 Neon 단독 세션에서만 한다" : null;
-	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model && modelFamily(m) !== CARBON ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
+	const notice = [...new Set([model, ...gateSteps.map(s => s.model)].map(m => sessionNotice(m === model && elementName(m) !== carbonElement() ? `gemini-4-neon-${roleData.recommended_level}` : m, roles, sessionModel)).concat(unverifiedSensitive).filter(Boolean))].join("; ") || null;
 	const workerModel = mode === "subagents" ? (isGate(roles, roleName) ? model : roles.parallel_workers.model) : null;
 	const executionRoles = [...new Set(Object.keys(task_kinds).filter(k => scores[k] > 0 && ["implementation", "long_execution", "script_first", "mechanical", "pixel_art", "pixel_art_kit"].includes(task_kinds[k].role)).map(k => task_kinds[k].role))];
 	const steps = gateSteps.length ? [

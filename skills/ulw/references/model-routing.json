@@ -10,6 +10,23 @@
 		"pro": "gemini-4-hydrogen",
 		"inherit": "session model"
 	},
+	"model_aliases": {
+		"flash-lite": ["lite", "gluon"],
+		"flash": ["hydrogen"],
+		"pro": ["argon", "carbon", "neon", "cobalt", "krypton"],
+		"other": ["ultra"]
+	},
+	"model_aliases_note": "[미측정] Community report (2026-12-01, unverified): Google may ship one capability under many element codenames; leaked tier tests list lite/gluon = flash-lite, hydrogen = flash, argon/carbon/neon/cobalt/krypton = pro, ultra = other. A new element name needs one entry here; unknown `gemini-<n>-<name>` ids fall back to the name pattern (lite/flash/pro) and otherwise classify as `unknown` (doctor warns, no crash).",
+	"distinct_models": ["carbon", "argon"],
+	"distinct_models_note": "Pro-tier codenames that are NOT the orchestrator model: Carbon runs session-only roles, Argon is retired. Every other pro codename is treated as the same configured pro model (Neon).",
+	"tier_models": {
+		"flash-lite": null,
+		"flash": "gemini-4-hydrogen",
+		"pro": "gemini-4-neon",
+		"other": null
+	},
+	"retired_models": ["gemini-4-argon", "gemini-3.8-flash"],
+	"retired_models_note": "Both leave Antigravity on 2026-11-30 (https://antigravity.google/docs/models); doctor warns when they appear in configured models or host settings.",
 	"roles": {
 		"default": {
 			"model": "gemini-4-neon-high",
