@@ -205,8 +205,14 @@ export const SWITCH_TO_NEON = "switch the model picker to Gemini 4 Neon (모델 
 // No subagent tier runs Carbon either: a Carbon role runs only in a Carbon session the user picked.
 const CARBON = "gemini-4-carbon";
 // Short Korean+English weight notice wherever classify-task recommends or switches to Carbon.
-export const CARBON_WEIGHT_NOTICE = "[가중치] Carbon ≈ 6x Hydrogen/스텝 [미측정, 커뮤니티 보고] / [weight] Carbon ≈ 6x Hydrogen per step [unmeasured, community report]";
-// Codename-agnostic: the orchestrator is the configured pro model (neon ≡ cobalt ≡ krypton).
+// The multiple comes from one source, model_weights (Carbon / Hydrogen), so the notice cannot drift.
+export function carbonWeightNotice(weights = {}) {
+	const hydrogen = typeof weights.hydrogen === "number" && weights.hydrogen > 0 ? weights.hydrogen : 1;
+	const carbon = typeof weights.carbon === "number" && weights.carbon >= 0 ? weights.carbon : hydrogen;
+	const multiple = Number((carbon / hydrogen).toFixed(2));
+	return `[가중치] Carbon ≈ ${multiple}x Hydrogen/단계 [미측정, 커뮤니티 보고] / [weight] Carbon ≈ ${multiple}x Hydrogen per step [unmeasured, community report]`;
+}
+// Carbon is identified by its element codename so a renamed Carbon entry needs no routing edit.
 const carbonElement = () => elementName(routingTable().roles?.pixel_art_fix?.model ?? CARBON);
 export function getAction(model, roles, roleName, mode, subagentTiers = {}, sessionModel = null) {
  const routing = routingTable();
@@ -452,10 +458,12 @@ export function classifyTask(prompt, hostPayload = {}) {
 	// Weekly-pool estimate from the planned steps (config weights, [미측정]; no network call) and the
 	// Carbon weight notice wherever Carbon appears as a step or as the long_context fallback.
 	const plannedModels = steps.map(step => step.model);
-	const weeklyPool = poolPlan(plannedModels, routing);
+	const callsPerStep = Number(routing.quota_pool?.plan_calls_per_step);
+	const poolEntries = plannedModels.map(model => ({ model, calls: Number.isFinite(callsPerStep) && callsPerStep > 0 ? callsPerStep : 1 }));
+	const weeklyPool = poolPlan(poolEntries, routing);
 	const carbonModels = [...new Set([...plannedModels, roleData.fallback, ...gateSteps.map(step => step.model)]
 		.filter(m => typeof m === "string" && elementName(m) === carbonElement()).map(modelFamily))];
-	const carbonNotice = carbonModels.length ? `${CARBON_WEIGHT_NOTICE} — ${carbonModels.join(", ")} (medium 유지 / stays medium)` : null;
+	const carbonNotice = carbonModels.length ? `${carbonWeightNotice(routing.model_weights)} — ${carbonModels.join(", ")} (medium 유지 / stays medium)` : null;
 
 	// Rules of every matched kind apply (a prompt can be both a count and a forensic verdict), then the common rule.
 	const matchedRules = Object.keys(task_kinds)
@@ -487,8 +495,9 @@ export function classifyTask(prompt, hostPayload = {}) {
 				gate_results: gateResults,
 				kind,
 				size,
-model,
+				model,
                 model_stone: stone(model),
+                session_model_stone: stone(sessionModel ?? "unknown"),
                 mode,
 				reason,
 				routing_note: roleData.note,
@@ -501,7 +510,7 @@ model,
 				min_context_tokens: longContext ? roles.long_context.min_context_tokens : roleData.min_context_tokens ?? null,
 				verified_path: vpath,
 				action,
-				session_notice: notice ? `${notice} — ${stone(model)}` : null,
+				session_notice: notice ? `${notice} — ${stone(sessionModel ?? "unknown")}` : null,
 				prompt: promptField,
 				rules,
 				stt_model: sttModel,

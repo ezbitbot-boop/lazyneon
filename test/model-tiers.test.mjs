@@ -13,7 +13,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { elementName, modelFamily, tierOf, tierReport, isOrchestratorModel, elementStone, UNKNOWN_COLOR } from "../scripts/model-tiers.mjs";
+import { elementName, modelFamily, tierOf, tierReport, isOrchestratorModel, elementStone, quotaConfigProblems, UNKNOWN_COLOR } from "../scripts/model-tiers.mjs";
 import { classifyTask } from "../scripts/classify-task.mjs";
 import { runtimeContext } from "../scripts/session_start.mjs";
 
@@ -47,19 +47,29 @@ test("tier classifier: unknown gemini ids fall back to the name pattern, never c
 	assert.equal(elementName("gemini-3.8-flash-high"), "flash");
 });
 
-test("orchestrator codenames are equivalent; Carbon and Argon stay distinct", () => {
-	for (const id of ["gemini-4-neon-high", "gemini-4-cobalt-high", "gemini-4-krypton-medium"]) assert.equal(isOrchestratorModel(id, ROUTING), true, id);
-	for (const id of ["gemini-4-carbon-high", "gemini-4-argon-high", "gemini-4-hydrogen-high", "gemini-4-gluon-low", "gemini-4-ultra-high", "gemini-4-mystery"]) assert.equal(isOrchestratorModel(id, ROUTING), false, id);
+test("only explicitly verified orchestrator codenames are orchestrators", () => {
+	assert.deepEqual(ROUTING.orchestrator_models, ["neon"]);
+	for (const id of ["gemini-4-neon-high", "gemini-4-neon-low", "gemini-4-neon-xhigh"]) assert.equal(isOrchestratorModel(id, ROUTING), true, id);
+	// Pro tier or a `pro`-name pattern is not enough: unverified codenames are not orchestrators.
+	for (const id of ["gemini-2.5-pro", "gemini-3-pro", "gemini-3.1-pro-preview", "gemini-4-proton-high", "gemini-4-promethium-high", "gemini-4-cobalt-high", "gemini-4-krypton-medium", "gemini-4-carbon-high", "gemini-4-argon-high", "gemini-4-hydrogen-high", "gemini-4-gluon-low", "gemini-4-ultra-high", "gemini-4-mystery"]) assert.equal(isOrchestratorModel(id, ROUTING), false, id);
 });
 
-test("a pro codename under a new element name runs Neon gates without a routing edit", () => {
-	for (const session of ["gemini-4-cobalt-high", "gemini-4-krypton-medium"]) {
-		const r = classifyTask("최종 리뷰해줘", { modelName: session });
-		assert.match(r.action, /^proceed in session/, session);
-		assert.equal(classifyTask("개인정보 마스킹해줘", { modelName: session }).action.startsWith("proceed in session"), true, session);
-	}
-	for (const session of ["gemini-4-carbon-high", "gemini-4-argon-high", "gemini-4-gluon-low", "gemini-4-hydrogen-high", "gemini-4-mystery"]) {
+test("P1-1: pattern-classified pro sessions never run orchestrator gates or protected work", () => {
+	for (const session of ["gemini-2.5-pro", "gemini-3-pro", "gemini-3.1-pro-preview", "gemini-4-proton-high", "gemini-4-promethium-high"]) {
 		assert.match(classifyTask("최종 리뷰해줘", { modelName: session }).action, /^refuse: needs gemini-4-neon-high/, session);
+		const sensitive = classifyTask("개인정보 마스킹해줘", { modelName: session });
+		assert.match(sensitive.action, /^refuse: sensitive task needs a direct Gemini 4 Neon session/, session);
+		assert.equal(sensitive.gate_execution, "neon_session_required", session);
+	}
+});
+
+test("P2-1: unverified pro codenames keep a tier but are not Neon-equivalent for protected work", () => {
+	for (const session of ["gemini-4-cobalt-high", "gemini-4-krypton-medium"]) {
+		assert.equal(tierOf(session, ROUTING.model_aliases), "pro", session);
+		assert.match(classifyTask("최종 리뷰해줘", { modelName: session }).action, /^refuse: needs gemini-4-neon-high/, session);
+		const sensitive = classifyTask("개인정보 마스킹해줘", { modelName: session });
+		assert.match(sensitive.action, /^refuse: sensitive task needs a direct Gemini 4 Neon session/, session);
+		assert.equal(sensitive.gate_execution, "neon_session_required", session);
 	}
 });
 
@@ -132,11 +142,65 @@ test("element stones appear where the model is already reported", (t) => {
 	assert.match(runtimeContext({ cwd: dir }), /세션 모델: unknown ● Unknown \(#8A93A6\)/);
 });
 
-test("model-routing.json: one alias table plus distinct/retired/tier/color tables", () => {
+test("element stones normalize odd host model strings", () => {
+	const colors = ROUTING.model_colors;
+	assert.equal(elementStone("Gemini 4 Neon (High)", colors), "● Neon (#FF4E1A)");
+	assert.equal(elementStone("models/gemini-4-neon-high", colors), "● Neon (#FF4E1A)");
+	assert.equal(elementStone("gemini-4-neon-orchestrator", colors), "● Neon (#FF4E1A)");
+	assert.equal(elementStone("Orchestrator (Gemini 4 Neon)", colors), "● Neon (#FF4E1A)");
+	assert.equal(elementStone("123", colors), `● Unknown (${UNKNOWN_COLOR})`);
+});
+
+test("P3-3: stones next to a session show the active model, not the required one", () => {
+	const hydrogen = classifyTask("최종 리뷰해줘", { modelName: "gemini-4-hydrogen-high" });
+	assert.match(hydrogen.session_notice, /● Hydrogen \(#FF5FA2\)$/);
+	assert.equal(hydrogen.session_model_stone, "● Hydrogen (#FF5FA2)");
+	assert.equal(classifyTask("최종 리뷰해줘", { modelName: "gemini-4-neon-low" }).session_model_stone, "● Neon (#FF4E1A)");
+	assert.equal(classifyTask("최종 리뷰해줘", {}).session_model_stone, `● Unknown (${UNKNOWN_COLOR})`);
+});
+
+test("P3-5: retirement is detected by family/element pattern, not exact string only", () => {
+	const report = tierReport(["gemini-3.8-flash-preview", "gemini-4.1-argon", "gemini-4-neon-high"], ROUTING);
+	assert.deepEqual(report.retired, ["gemini-3.8-flash-preview", "gemini-4.1-argon"]);
+	assert.deepEqual(report.unknown, []);
+});
+
+test("model-routing.json: one alias table plus orchestrator/retired/tier/color tables", () => {
 	assert.deepEqual(Object.keys(ROUTING.model_aliases).sort(), ["flash", "flash-lite", "other", "pro"]);
 	assert.equal(ROUTING.tier_models.pro, ROUTING.roles.default.model.replace(/-(low|medium|high|xhigh)$/, ""));
-	assert.deepEqual(ROUTING.distinct_models, ["carbon", "argon"]);
+	assert.deepEqual(ROUTING.orchestrator_models, ["neon"]);
+	assert.ok(ROUTING.model_aliases.pro.includes("cobalt") && ROUTING.model_aliases.pro.includes("krypton"));
+	assert.ok(!ROUTING.orchestrator_models.includes("cobalt"));
 	assert.deepEqual(ROUTING.retired_models, ["gemini-4-argon", "gemini-3.8-flash"]);
 	assert.equal(ROUTING.model_colors.unknown, "#8A93A6");
 	assert.match(ROUTING.model_colors_note, /No emoji/);
+});
+
+test("P2-3: quotaConfigProblems reports every unreadable or missing shape", () => {
+	assert.deepEqual(quotaConfigProblems(ROUTING), []);
+	for (const routing of [
+		{},
+		{ model_weights: ROUTING.model_weights },
+		{ quota_pool: ROUTING.quota_pool },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, plan: "ultra-5x" } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, confirm_threshold_share: "0.25" } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, confirm_threshold_share: 25 } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, confirm_threshold_share: 0 } },
+		{ ...ROUTING, quota_pool: { ...ROUTING.quota_pool, pools: { ultra_5x: "325" } } },
+		{ ...ROUTING, model_weights: { ...ROUTING.model_weights, carbon: -6 } },
+	]) assert.ok(quotaConfigProblems(routing).length > 0, JSON.stringify(routing));
+});
+
+test("doctor: quota config check reports the shipped config as ok", (t) => {
+	const cleanHome = fs.mkdtempSync(path.join(os.tmpdir(), "lazyneon-quota-doctor-"));
+	t.after(() => fs.rmSync(cleanHome, { recursive: true, force: true }));
+	const res = spawnSync("node", [path.join(ROOT, "scripts", "doctor.mjs"), "--json"], {
+		cwd: ROOT,
+		encoding: "utf8",
+		env: { ...process.env, HOME: cleanHome, USERPROFILE: cleanHome, LAZYNEON_OFFLINE: "1" },
+	});
+	assert.equal(res.status, 0, res.stderr);
+	const check = JSON.parse(res.stdout).checks.find((c) => c.id === "antigravity.quota_config");
+	assert.ok(check, "doctor must expose antigravity.quota_config");
+	assert.equal(check.status, "ok", check.detail);
 });

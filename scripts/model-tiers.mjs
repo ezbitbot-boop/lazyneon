@@ -8,6 +8,10 @@
  *
  * Unknown `gemini-<n>-<name>` ids fall back to the name pattern; anything else is "unknown"
  * (doctor warns, nothing crashes).
+ *
+ * The tier table drives display, cost weights and doctor only. Gates and protected work trust one
+ * explicit list, `orchestrator_models` (today neon): a pattern-classified or unverified pro codename
+ * (cobalt, krypton, gemini-2.5-pro, proton, …) is NOT the orchestrator and refuses those routes.
  */
 
 export const TIERS = Object.freeze(["flash-lite", "flash", "pro", "other"]);
@@ -38,16 +42,27 @@ export function tierOf(model, aliases = {}) {
 
 export const UNKNOWN_COLOR = "#8A93A6";
 
+/** Element codename of a host-reported string for display only: strips path, level, "orchestrator" and "(High)" decorations. */
+function displayElement(model) {
+	let s = String(model ?? "").trim().toLowerCase()
+		.replace(/^models\//, "")
+		.replace(/\s*\(([^)]*)\)\s*$/, "-$1")
+		.replace(/[\s_]+/g, "-");
+	s = s.replace(/^orchestrator-/, "").replace(/^gemini-\d+(?:\.\d+)?-/, "").replace(/-(low|medium|high|xhigh)$/, "").replace(/-orchestrator$/, "");
+	return /^[a-z][a-z0-9.-]*$/.test(s) ? s : "";
+}
+
 function elementColor(model, colors = {}) {
-	return colors?.[elementName(model)] ?? colors?.unknown ?? UNKNOWN_COLOR;
+	return colors?.[displayElement(model)] ?? colors?.unknown ?? UNKNOWN_COLOR;
 }
 
 /**
  * Element "stone" for a model: plain text that degrades gracefully (`● Neon (#FF4E1A)`),
  * with optional ANSI truecolor (`{color: true}`) on surfaces that support it. No emoji.
+ * Host display names (`Gemini 4 Neon (High)`), `models/…` paths and `…-orchestrator` resolve to the element.
  */
 export function elementStone(model, colors = {}, { color = false } = {}) {
-	const name = elementName(model);
+	const name = displayElement(model);
 	const label = name ? name.charAt(0).toUpperCase() + name.slice(1) : "Unknown";
 	const hex = elementColor(model, colors);
 	const plain = `● ${label} (${hex})`;
@@ -63,19 +78,51 @@ export function weightOf(model, weights = {}) {
 	return typeof weights?.[name] === "number" ? weights[name] : (typeof weights?.default === "number" ? weights.default : 1);
 }
 
-/** True when the id names the orchestrator (pro tier, minus the codenames that are distinct models). */
+/**
+ * True only for explicitly verified orchestrator codenames (`orchestrator_models`, today neon).
+ * A `pro` tier or a `pro`-name pattern is not enough: unverified codenames (cobalt, krypton,
+ * gemini-2.5-pro, proton, …) are not orchestrators. Gates and protected work therefore refuse them
+ * (base behaviour); they keep their tier for display, weight and doctor reporting only.
+ */
 export function isOrchestratorModel(model, routing = {}) {
-	return tierOf(model, routing.model_aliases) === "pro" && !(routing.distinct_models ?? []).includes(elementName(model));
+	const listed = routing.orchestrator_models;
+	return Array.isArray(listed) && listed.includes(elementName(model));
 }
 
-/** Same configured model, ignoring thinking level and orchestrator codenames (Neon ≡ Cobalt ≡ Krypton). */
+/** Same configured model: same element codename, or two explicitly verified orchestrator codenames. */
 export function sameConfiguredModel(a, b, routing = {}) {
 	return elementName(a) === elementName(b) || (isOrchestratorModel(a, routing) && isOrchestratorModel(b, routing));
 }
 
 /**
- * Weighted plan estimate against a configurable weekly pool. Units are relative weighted steps
- * ([미측정] config weights), not billing units; no network call is made.
+ * Config problems that would make the weekly-pool estimate unreadable. Non-empty means the estimate
+ * must fail closed (keep confirmation on, warn in doctor) rather than silently disable it.
+ */
+export function quotaConfigProblems(routing = {}) {
+	const problems = [];
+	const pool = routing.quota_pool;
+	if (!pool || typeof pool !== "object") {
+		problems.push("quota_pool 섹션 누락 또는 객체 아님");
+		return problems;
+	}
+	const pools = pool.pools;
+	if (!pools || typeof pools !== "object" || !Object.keys(pools).length) problems.push("quota_pool.pools 비어 있음");
+	const planName = pool.plan ?? Object.keys(pools ?? {})[0] ?? null;
+	if (planName === null || pools?.[planName] === undefined) problems.push(`quota_pool.plan "${planName ?? ""}"이 pools에 없음`);
+	else if (!(typeof pools[planName] === "number" && Number.isFinite(pools[planName]) && pools[planName] > 0)) problems.push(`quota_pool.pools["${planName}"] 양수 숫자 필요`);
+	const threshold = pool.confirm_threshold_share;
+	if (!(typeof threshold === "number" && Number.isFinite(threshold) && threshold > 0 && threshold <= 1)) problems.push("quota_pool.confirm_threshold_share (0, 1] 범위 숫자 필요");
+	const weights = routing.model_weights;
+	if (!weights || typeof weights !== "object") problems.push("model_weights 섹션 누락 또는 객체 아님");
+	else for (const [name, value] of Object.entries(weights)) if (typeof value !== "number" || !Number.isFinite(value) || value < 0) problems.push(`model_weights.${name} 0 이상 숫자 필요`);
+	return problems;
+}
+
+/**
+ * Weighted plan estimate against a configurable weekly pool. Entries are model ids or
+ * `{ model, calls }` (calls = expected model calls for that step, default 1). Units are relative
+ * weighted calls ([미측정] config weights), not billing units; no network call is made. Unreadable
+ * config fails closed: `confirmation_required` stays true and `config_errors` names the problems.
  */
 export function poolPlan(models, routing = {}) {
 	const weights = routing.model_weights ?? {};
@@ -83,17 +130,20 @@ export function poolPlan(models, routing = {}) {
 	const pools = pool.pools ?? {};
 	const planName = pool.plan ?? Object.keys(pools)[0] ?? null;
 	const poolUnits = typeof pools[planName] === "number" ? pools[planName] : null;
-	const threshold = typeof pool.confirm_threshold_share === "number" ? pool.confirm_threshold_share : 0;
+	const threshold = typeof pool.confirm_threshold_share === "number" ? pool.confirm_threshold_share : null;
+	const problems = quotaConfigProblems(routing);
 	const byModel = {};
 	let units = 0;
-	for (const model of models) {
-		const weight = weightOf(model, weights);
+	for (const entry of models) {
+		const model = typeof entry === "string" ? entry : entry?.model;
+		const calls = typeof entry === "string" ? 1 : (Number.isFinite(entry?.calls) && entry.calls > 0 ? entry.calls : 1);
+		const weight = weightOf(model, weights) * calls;
 		units += weight;
 		const name = elementName(model) || "unknown";
 		byModel[name] = (byModel[name] ?? 0) + weight;
 	}
 	const share = poolUnits ? units / poolUnits : null;
-	const confirmationRequired = share !== null && threshold > 0 && share > threshold;
+	const confirmationRequired = problems.length > 0 ? true : (share !== null && threshold !== null && threshold > 0 && share > threshold);
 	const percent = share === null ? null : Number((share * 100).toFixed(2));
 	return {
 		unit: pool.unit ?? null,
@@ -106,12 +156,15 @@ export function poolPlan(models, routing = {}) {
 		share_percent: percent,
 		confirm_threshold_share: threshold,
 		confirmation_required: confirmationRequired,
-		note: "[미측정] 상대 가중치 × 계획 단계 수 추정이며 실청구량·잔여 쿼터가 아니다; 네트워크 호출·텔레메트리 없음",
+		config_errors: problems.length ? problems : null,
+		note: "[미측정] 단계당 예상 호출 수 × 상대 가중치 추정이며 실청구량·잔여 쿼터가 아니다; 네트워크 호출·텔레메트리 없음",
 		weights_note: routing.model_weights_note ?? null,
 		source: pool.source ?? null,
-		notice: confirmationRequired
-			? `예상 주간 풀 사용량 ${percent}% (임계 ${Number((threshold * 100).toFixed(2))}% 초과) — 이 계획을 계속하려면 사용자 확인이 필요하다 [미측정]`
-			: null,
+		notice: problems.length
+			? `주간 풀 설정 오류: ${problems.join("; ")} — 확인이 필요하다(fail-closed) [미측정]`
+			: confirmationRequired
+				? `예상 주간 풀 사용량 ${percent}% (임계 ${Number((threshold * 100).toFixed(2))}% 초과) — 이 계획을 계속하려면 사용자 확인이 필요하다 [미측정]`
+				: null,
 	};
 }
 
@@ -121,9 +174,11 @@ export function tierReport(models, routing = {}) {
 	const retired = routing.retired_models ?? [];
 	const families = [...new Set((models ?? []).filter((m) => typeof m === "string" && m).map(modelFamily))].sort();
 	const rows = families.map((model) => ({ model, tier: tierOf(model, aliases) }));
+	// Retired by family string, its "-suffix" variants, or element codename (gemini-4.1-argon, gemini-3.8-flash-preview).
+	const isRetired = (family) => retired.some((r) => family === r || family.startsWith(`${r}-`) || elementName(family) === elementName(r));
 	return {
 		rows,
 		unknown: rows.filter((r) => r.tier === UNKNOWN_TIER).map((r) => r.model),
-		retired: families.filter((family) => retired.includes(family)),
+		retired: families.filter(isRetired),
 	};
 }

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { liveRpcSkipReason, pythonVersionStatus } from './doctor-runtime.mjs';
 import { RULES_FILE_WARN_BYTES, RULES_TOTAL_WARN_BYTES } from "./rules-budget.mjs";
 import { staticPrefix, runtimeContext } from './session_start.mjs';
-import { modelFamily, tierReport, elementStone } from './model-tiers.mjs';
+import { modelFamily, tierReport, elementStone, quotaConfigProblems } from './model-tiers.mjs';
 import { SETTINGS, settings as localSettings } from './settings.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -340,6 +340,24 @@ function modelTiers() {
 	add("antigravity.model_tiers", warnings.length ? "warn" : "ok", warnings.length ? `${detail} — ${warnings.join("; ")}` : detail);
 }
 
+// Weekly-pool config: unreadable quota_pool/model_weights must be visible, because the classifier then
+// fails closed (confirmation stays on) instead of silently disabling the check.
+function quotaConfig() {
+	let routing;
+	try {
+		routing = JSON.parse(readFileSync(join(root, "skills", "ulw", "references", "model-routing.json"), "utf8"));
+	} catch (e) {
+		add("antigravity.quota_config", "fail", `model-routing.json 읽기 실패: ${e.message}`);
+		return;
+	}
+	const problems = quotaConfigProblems(routing);
+	const pool = routing.quota_pool ?? {};
+	const plan = pool.plan ?? Object.keys(pool.pools ?? {})[0] ?? "?";
+	const threshold = typeof pool.confirm_threshold_share === "number" ? `${Number((pool.confirm_threshold_share * 100).toFixed(2))}%` : "?";
+	const detail = `quota_pool ${plan}=${pool.pools?.[plan] ?? "?"}단위, 임계 ${threshold}, 단계당 호출 ${pool.plan_calls_per_step ?? "?"}`;
+	add("antigravity.quota_config", problems.length ? "warn" : "ok", problems.length ? `${detail} — 설정 오류: ${problems.join("; ")}` : detail);
+}
+
 // 규칙 파일이 호스트 토큰 예산을 넘으면 잘리지 않고 통째로 빠진다(antigravity-cli #1254: 118,908B → 0 주입,
 // 24,024B → 전부 주입). 정확한 예산은 비공개라 확인된 안전선(24,000B)을 코어 합계 상한으로 쓴다.
 
@@ -617,7 +635,7 @@ if (isMainModule(import.meta.url)) {
 const companion=companionStatus();
 add('companion',companion.installed&&!companion.compatible?'warn':'ok',companionLine(companion));
 const slow = [];
-for (const fn of [nodeVersion, localConfig, pythonVersion, hooksWiring, skillsFrontmatter, skillsRoutingCoverage, skillsScriptRefs, skillsSourceReceipts, manifestVersions, scopeLock, modelProvider, modelTiers, rulesBudget, descriptionColons, liveRpcCheck]) {
+for (const fn of [nodeVersion, localConfig, pythonVersion, hooksWiring, skillsFrontmatter, skillsRoutingCoverage, skillsScriptRefs, skillsSourceReceipts, manifestVersions, scopeLock, modelProvider, modelTiers, quotaConfig, rulesBudget, descriptionColons, liveRpcCheck]) {
 	const t0 = Date.now();
 	fn();
 	const ms = Date.now() - t0;

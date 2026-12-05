@@ -11,7 +11,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { elementName } from "../scripts/model-tiers.mjs";
-import { CARBON_WEIGHT_NOTICE, classifyTask } from "../scripts/classify-task.mjs";
+import { carbonWeightNotice, classifyTask } from "../scripts/classify-task.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTING = JSON.parse(fs.readFileSync(path.join(ROOT, "skills", "ulw", "references", "model-routing.json"), "utf8"));
@@ -23,12 +23,19 @@ test("carbon_notice: Korean+English weight notice on two-stage pixel art, kits a
 		assert.ok(r.carbon_notice, prompt);
 		assert.match(r.carbon_notice, /6x/, prompt);
 		assert.ok(r.carbon_notice.includes("Carbon"), prompt);
-		assert.match(r.carbon_notice, /스텝/, prompt); // Korean
+		assert.match(r.carbon_notice, /단계/, prompt); // Korean
 		assert.match(r.carbon_notice, /per step/, prompt); // English
 		assert.match(r.carbon_notice, /medium/, prompt);
 	}
 	assert.equal(classifyTask("implement the login form", KNOWN).carbon_notice, null);
-	assert.match(CARBON_WEIGHT_NOTICE, /6x Hydrogen/);
+	assert.match(carbonWeightNotice(ROUTING.model_weights), /6x Hydrogen/);
+});
+
+test("P3-2: the Carbon weight in the notice is derived from model_weights, not a literal", () => {
+	assert.match(carbonWeightNotice({ hydrogen: 1, carbon: 8 }), /8x Hydrogen/);
+	assert.match(carbonWeightNotice({ hydrogen: 2, carbon: 6 }), /3x Hydrogen/);
+	assert.match(carbonWeightNotice({}), /1x Hydrogen/);
+	assert.match(carbonWeightNotice(ROUTING.model_weights), /6x Hydrogen/);
 });
 
 test("carbon_notice: Carbon stays at medium everywhere it is configured", () => {
