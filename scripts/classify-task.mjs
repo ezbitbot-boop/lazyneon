@@ -2,7 +2,7 @@
 import {scanMaterials} from './injection_scan.mjs';
 import {protectedMaterials} from './protected-materials.mjs';
 import { reasoningLanguage, ENGLISH_GUIDANCE } from './reasoning-language.mjs';
-import { promoted } from './run-policy.mjs';
+import { promoted, workerReceiptsForGate } from './run-policy.mjs';
 import {verifyHandoff} from './handoff-contract.mjs';
 import { acceptWorker } from './worker-contract.mjs';
 import { continueOutput, contextReserve } from './long-output.mjs';
@@ -255,7 +255,8 @@ export async function executeGate(roles, roleName, run, options = {}) {
  }
  if(options.worker_report) {
   try {
-   const acceptance=acceptWorker(options.worker_report,{cwd:options.cwd,receipts:options.receipts});
+   const receipts=workerReceiptsForGate(options.promotion,{cwd:options.cwd,gate:roleName,receipts:options.receipts});
+   const acceptance=acceptWorker(options.worker_report,{cwd:options.cwd,receipts});
    if(acceptance.acceptance!=='reviewed') return {status:'refused',reason:'worker_not_accepted',acceptance,attempts};
   } catch(error) {return {status:'refused',reason:error.message,attempts};}
  }

@@ -114,6 +114,7 @@ invoke_subagent({
 - **429 규칙**(429·RESOURCE_EXHAUSTED·quota 오류, `ulw-research` 웨이브 포함 모든 실행의 기준): 바로 다시 보내지 않는다. 같은 요청은 최대 2회 재시도한다. 첫 429 뒤에는 약 30초, 연속 두 번째 429 뒤에는 약 60초를 한 번씩 기다린 뒤(폴링 루프 금지) 재시도하고, 매번 남은 실행의 동시 워커 상한을 절반으로 줄이되 1 미만으로 내리지 않는다(4→2→1→1). 연속 세 번째 429이거나 quota 0%면 재시도하지 않고 체크포인트를 남긴 뒤 멈춘다. 재시도가 성공하면 연속 횟수는 0으로 돌아가지만 줄인 상한은 되돌리지 않는다.
 - 제출·push·전송·워커 디스패치가 실제로 일어났는지 확실하지 않으면 다시 보내지 않는다. 원격 ref·결과 파일·로그를 먼저 관찰해 회수한다. 일어나지 않은 것이 확인된 경우에만 다시 실행한다.
 - 워커 보고서는 줄 수로 절단하지 않는다. `status / scope / receipts / defects / unresolved / artifact` 필드를 보존하고 전문·상세 로그는 파일 경로로 전달한다. 부모가 독립 실행한 receipts JSON과 함께 `node "<플러그인 경로>/scripts/worker-contract.mjs" report.json parent-receipts.json`으로 검사한다. 결함은 입력·기대/실제 결과·명령·종료 코드·로그가 일치하는 재현만 채택한다. 빈 영수증, 미해결, partial/failed/unknown은 완료 승인이 아니다.
+- 편집만 수행해 `receipts`가 빈 보고서는 구현 인계로 기록한다. `reviewed` 판정이 필요하면 편집 웨이브가 끝난 뒤 워커가 담당 범위의 검사 하나를 실행해 영수증을 보고하고, 부모가 같은 검사를 독립 실행해 대조한다.
 - 부모 목록에는 해당 워커를 검증한 검사를 빠짐없이 넣는다. 각 목록에서 `id`는 한 번만 쓰고 `exit_code`에는 검사 명령 자체의 종료 코드를 기록한다. 부모 영수증은 모두 종료 코드와 일반 로그 파일의 존재를 확인한다. 본문 대조와 실패 요약 검사는 워커가 인용한 영수증에만 적용한다. 실패해도 종료 코드가 0인 검사를 부모만 실행할 때는 실패를 비정상 종료로 전달하는 명령을 쓴다. 검사별 로그는 판정이 끝날 때까지 덮어쓰지 않는다.
 
 ---
@@ -169,5 +170,7 @@ self-check 효과: `scripts/selfcheck_stats.mjs`는 transcript의 model/effort/t
 
 
 승격 전달(`/ulw` 실제 분류 CLI): 검증 실패 뒤 해당 게이트와 원본 파일 근거를 `promotion.json`에 기록한다. 예: `{"promotion":{"reason":"failed_verification","gate":"final_review","evidence":[{"path":"logs/verify.log"}]}}`. 작업 디렉터리에서 `node "<플러그인 경로>/scripts/classify-task.mjs" "<작업 설명>" < promotion.json`으로 재분류한다. reason은 failed_verification/interface_change/conflicting_evidence만 인정하며 존재하는 파일 근거가 있어야 해당 gate만 xhigh가 된다. 임의 문자열은 승격 근거가 아니다.
+
+`executeGate`를 직접 호출할 때는 `options.promotion.evidence`에 `{"receipt_id":"interface"}`를 넣고, `options.receipts`에 부모의 워커 검증 영수증과 함께 `{"id":"interface","log":"logs/interface.log"}`를 전달할 수 있다. 승격 로그는 일반 파일이어야 하며 목록의 각 영수증에는 고유한 ID를 쓴다.
 
 호스트 어댑터가 없을 때는 `node "<플러그인 경로>/scripts/handoff-contract.mjs" verify .lazyneon/handoff.json`과 `node "<플러그인 경로>/scripts/worker-contract.mjs" report.json parent-receipts.json`을 실행한다. 모두 성공한 뒤 원문 근거를 읽고 세션에서 게이트를 수행한다. executeGate의 자동 continuation/policy 검사는 호스트 어댑터 연결 전에는 실행되지 않는다.

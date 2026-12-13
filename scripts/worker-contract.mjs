@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {artifact} from './handoff-contract.mjs';
 import {isMainModule} from './is-main.mjs';
+const failedSummary=/\b[1-9][\d,]*\s+(?:failed|failures)\b|\bfail(?:ed|ures)?\s*[:=]?\s*[1-9]\d*/i;
 // Parent supplies independently observed execution receipts. Worker prose cannot certify itself.
 export function acceptWorker(report,{cwd=process.cwd(),receipts=[]}={}) {
  for (const key of ['scope','unresolved','receipts','defects']) if (!Array.isArray(report[key])) throw Error(`${key} required`);
@@ -54,8 +55,7 @@ export function acceptWorker(report,{cwd=process.cwd(),receipts=[]}={}) {
   const r=observed.get(id);
   if(r&&local.command===r.command&&local.exit_code===r.exit_code&&local.output===r.output&&matchesLog(r)) {
    confirmed.set(id,r);
-   // Keep the existing log check on matched receipts only.
-   failed ||= /\b[1-9][\d,]*\s+(?:failed|failures)\b|\bfail(?:ed|ures)?\s*[:=]?\s*[1-9]\d*/i.test(r.output);
+   failed ||= r.output.split(/[\r\n\u2028\u2029]+/).some(line=>failedSummary.test(line));
   } else unconfirmed.push(id??null);
  }
  const adopted=[],rejected=[];
