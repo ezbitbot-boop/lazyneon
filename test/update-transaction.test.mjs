@@ -23,7 +23,8 @@ function fixture(t, partial = false) {
  git(origin, 'add', '.');
  git(origin, 'commit', '-qm', 'base');
  git(origin, 'config', 'uploadpack.allowFilter', 'true');
- git(tmp, 'clone', '-q', ...(partial ? ['--filter=blob:none'] : []), pathToFileURL(origin).href, install);
+ // Pin line endings in the clone's own config so a global core.autocrlf (Windows runners) cannot rewrite fixture bytes.
+ git(tmp, 'clone', '-q', '--config', 'core.autocrlf=false', ...(partial ? ['--filter=blob:none'] : []), pathToFileURL(origin).href, install);
  const before = git(install, 'rev-parse', 'HEAD');
  fs.writeFileSync(path.join(origin, 'sample'), 'new\n');
  fs.writeFileSync(path.join(origin, 'addition'), 'added\n');
