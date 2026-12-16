@@ -6,6 +6,55 @@
 
 **2026-11-20 소유자 요청으로 Argon을 라우팅에서 제거했다.** [미측정] 통과율 실측 전: 기본·구현은 Neon high → medium, 일반 리뷰·계획·최종 리뷰·보안·PII·포렌식 게이트는 Neon high 기준선이며 실패 검증·인터페이스 변경·상충 근거(reason/evidence)가 있는 경우만 xhigh로 승격한다. 지연·실패 뒤 자동 중복 호출은 하지 않는다. 긴 컨텍스트는 Neon high → Carbon high. Hydrogen high는 장기 실행·병렬 워커 전용이며 게이트에 금지한다. 역사적 측정은 Neon 성능을 뜻하지 않는다.
 
+## 토큰 절감 수칙 (2026-12-02, [미측정])
+
+출처: N01ennn의 「Gemini 4 TOKEN CUT 1–3」 인포그래픽(2026-11-30, X 게시물). 구글 공식 자료가 아니라 Google AI Studio·Antigravity 문서(Tool retrieval, Media resolution, Context caching, Choosing a model, Tokens, File slicing)를 모은 2차 정리이고, 그림의 절감 수치는 작성자가 만든 예시 세션이다. 이 저장소에서 측정하지 않았으므로 규칙에는 동작만 옮기고 수치는 근거로 쓰지 않는다.
+
+| 수칙 | 근거와 범위 | LazyNeon 반영 |
+| --- | --- | --- |
+| 계획과 실행 인계 | 지원 API에서 이전 interaction ID를 전달한다. [모델 가이드](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon) | `skills/ulw/SKILL.md`의 인계 계약을 따른다. R7 앱 실측 13/13은 계획 실행 정확도에 대한 결과다. |
+| 고정 접두부를 앞에 | 암시적 캐시는 같은 접두부와 최소 4,096토큰을 요구한다. [캐시 조건](https://aistudio.google.com/docs/caching) | 9번에 따라 동적 상태를 뒤에 둔다. |
+| 쉬운 일의 사고 수준 | API에서 추출 작업에 낮은 수준을 선택할 수 있다. [모델 가이드](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon) | 세션 역할은 [라우팅 설정](../skills/ulw/references/model-routing.json)을 따른다. `script_first`·`mechanical`과 `parallel_workers`의 수준이 다르다. |
+| 독립 워커의 컨텍스트 | 저장소 운영 지침 | 독립 워커와 ID 인계 미지원 호스트에는 전체 [워커 브리프](../rules/AGENTS.md)를 전달한다. |
+| 파일은 경로로 | 저장소 운영 지침 | 읽을 파일 경로와 필요한 범위를 브리프에 적는다. |
+| 이미지 해상도 | 기본 약 1,120토큰, low 약 280토큰이며 작은 글씨에는 높은 해상도가 필요할 수 있다. [해상도 표](https://aistudio.google.com/docs/media-resolution) | 13번에 따라 첫 판독을 기록하고 필요한 곳을 확대한다. |
+| PDF·표의 범위 | API에 지정한 쪽·셀 범위에 따라 과금한다. [파일 범위 지정](https://blog.google/innovation-and-ai/technology/developers-tools/file-slicing-controls/) | 필요한 쪽·시트 선택은 저장소 지침이다. 호스트 비용은 미측정이다. |
+| 압축 후 분기 | 저장소 운영 지침 | 탐색 서술을 줄인다. 범위와 검증된 값, 근거, [인계](../scripts/handoff-contract.mjs)·[워커 보고](../scripts/worker-contract.mjs)에 필요한 항목을 보존한다. |
+| Carbon 역할 | 저장소 [라우팅 설정](../skills/ulw/references/model-routing.json), 아래 도트 작업 앱 실측 | 긴 컨텍스트 폴백·긴 키트 외에 애니메이션·사진 변환 등의 2단계 수정(`pixel_art_fix`)을 Carbon medium에 배정한다. |
+| 도구 지연 로딩·긴 영상 처리 | API 옵션은 [도구 검색](https://aistudio.google.com/docs/tool-retrieval)과 [영상 처리](https://aistudio.google.com/docs/video-understanding)를 따른다. | 호스트에서 설정한다. 플러그인 적용은 미확인이다. |
+
+## Pixel-art app measurements 2026-11-30..12-01
+
+Three rounds ran in the Gemini app (Task mode) on synthetic inputs. Round 1 checked rules on 24 small cases. Rounds 2 and 3 judged quality on the same 6 large cases. Case score is half blind pairwise win rate (Claude Opus 5.5 and GPT-6.2 Astra as judges, both A/B orders) and half automatic quality. Round 3 decides the routing below.
+
+| Task | Kind | Route |
+|---|---|---|
+| Items, icons, portraits, other single drawings | `pixel_art`, `pixel_art_portrait` | Neon high alone |
+| Animation and sprite sheets, backgrounds and seamless tiles, an explicit best-quality request | `pixel_art_two_stage` | Neon high draft, then Carbon medium fixes or redraws it |
+| Photo or illustration to pixel art (portraits excepted) | `pixel_art_conversion` | Neon high draft, then Carbon medium fixes or redraws it |
+| Long game kit: shared palette, tileset, animation, composed scene | `pixel_art_kit` | Carbon medium alone, Neon high fallback |
+
+Round 3 case scores, with the Carbon stage of the two-stage route in minutes:
+
+| Area | Neon | Carbon | Neon → Carbon fix | Neon → Carbon critique → Neon | Carbon stage min |
+|---|---|---|---|---|---|
+| Photo to pixel art | 67.3 | 57.4 | 79.9 (+12.7) | 70.3 | 17.6 |
+| Seamless background | 75.0 | 77.8 | 90.3 (+15.3) | 69.4 | 10.3 |
+| Item set | 82.8 | 78.8 | 81.7 (−1.2) | 73.1 | 23.3 |
+| Portrait | 75.1 | 79.4 | 72.4 (−2.7) | 89.1 | 18.3 |
+| Walk animation | 70.5 | 61.4 | 92.0 (+21.5) | 56.3 | 19.7 |
+| Game kit | 73.3 | 88.4 | 79.0 (+5.7) | 67.5 | 25.1 |
+| Mean | 74.0 | 73.9 | 82.5 (+8.5) | 71.0 (−3.0) | 19.1 |
+
+- **Two-stage route:** Carbon gets the Neon draft and saves its own final file; it redrew all 6. Blind head-to-head: 19–5 against Neon, 15–9 against Carbon alone. The Carbon stage adds about 19 minutes per case (Neon alone took 35.5 minutes for all 6). No subagent tier runs Carbon, so the second stage is a Carbon session the user opens with the draft; without one, the Neon draft is the deliverable. Protected materials skip the Carbon stage, and kits move to Neon, because protected work stays in one direct Neon session.
+- **Not used:** Carbon critique applied by Neon (71.0, −3.0 against Neon; it won only the portrait). Hydrogen: last in round 3 (54.4, blind 13.9%) and round 2 (56.9); its only rule lead was 24/24 against Neon's 23/24 in round 1.
+- **Game kit:** Carbon alone beat both Neon and the two-stage route: round 3 88.4 against 79.0 and 73.3, round 2 99.5 against Neon's 87.2 (both judges chose Carbon in every comparison). Carbon took 25.4 minutes.
+- **Paid, opt-in only:** Fable scored highest (86.9; 108.6 minutes, $45.71 for 6 cases). Astra was fastest and cheap (71.7; 7.0 minutes, $1.58), 2nd on the walk animation and game kit, but 0% blind on photo conversion. Use either only when the user's setup has it and the user asks; never start paid runs automatically.
+- **Carbon level:** medium, like the `long_context` fallback (hallucination rate 4.2% against 11.4% for high). The app ran its default thinking level; host tiers are unmeasured.
+- **Caveats:** one run per case (n = 6); judges agreed on 67% of 540 comparisons (κ = 0.35); Opus and Astra were judges and entrants, and the Opus judge rated Opus 64.4 against the Astra judge's 50.9. Two-stage times are serial sums. Round 3 scores come from a 10-entry pool and do not compare directly with round 2.
+
+Sources: round 1 `pixelart-7models-1130.md` and `pixelart-bench/scorer.py`; round 2 `pixelart-round2/ranking.md`; round 3 `pixelart-round3/ranking.md` and `ranking.json`.
+
 ## Gemini app measurements 2026-11-27..29
 
 Environment: every run below was in the Gemini desktop app (Task mode, default thinking level, Ultra account), not on the Antigravity host. All corpora are synthetic and each case ran once. These numbers are evidence for the app, not a measurement of `/ulw` tiers: the `-medium`/`-high` routing tiers stay unmeasured on the host, and role notes in `model-routing.json` say `[앱 실측 2026-11-27..29; 호스트 미측정]`.
@@ -68,6 +117,16 @@ Four documents with known defects and four correct ones, written earlier by Neon
 - Carbon: 2–4 tasks per batch, 10 OCR images per batch. Batches of 5 and 13 tasks ended with no output.
 - Neon adversarial review: at most 2 cases per batch.
 - Large batches fail silently (the app shows "done" with no result files). Split them and check that every expected output file exists before counting a batch as done.
+
+### Task-type recommendations
+
+No task kind exists for these three jobs, so they are recipes, not classifier routes (`skills/ulw/references/task-type-recipes.md`). No subagent tier reaches Carbon: a Carbon step is a Carbon session the user opens.
+
+| Task | Recommended flow | Evidence |
+|---|---|---|
+| Translate or rework a PDF in its original language | Neon builds a glossary and a per-chapter plan, Hydrogen workers take one chapter each, then Neon checks each chapter against the source and the glossary. OCR on Neon, 40 images per batch; pages heavy with numbers or formulas on Carbon, 10 images per batch. | OCR measured (R8): Neon 458/460 numbers at 40 images per batch, Carbon 460/460 at 10 per batch. Plan → execute split measured on R7 (11 → 13 of 13). The translation flow itself and formula pages are [미측정]. |
+| Shorts | 1–2 episodes: one Neon session. A series of 5 or more: Neon writes the series plan, then Hydrogen writes one script per episode. ffmpeg or another tool assembles the video, not the model. | [미측정] |
+| Engineering textbook solutions with code | Neon plans, Hydrogen writes solutions and code, the code is run to check every numeric answer, then Carbon reviews 2–4 problems per batch. | Implementation measured (R7): Neon 5/5 and Hydrogen 5/5. Adversarial review measured (R9): Carbon 4/4, Neon 3/4. Textbook solutions themselves are [미측정]. |
 
 Limits: small n (13, 40, 20, 8), synthetic corpora, one run per case, the app's thinking level cannot be set, timings are wall-clock estimates, and two graders (document identifiers, F12) were corrected during the rounds.
 
@@ -144,7 +203,7 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 
 세션 모델 해석은 `scripts/session-model.mjs` 하나를 공유한다. 우선순위는 비어 있지 않은 문자열인 payload의 `modelName` → `model_name` → `sessionModel` → `session_model` → `model` → `session.modelName` → `session.model`, 이어서 `ANTIGRAVITY_MODEL_NAME` → `ANTIGRAVITY_MODEL` → `unknown`이다. 분류 CLI는 payload를 받지 않으므로 환경변수 순서부터 적용한다. 공백 문자열은 건너뛰며 `GEMINI_MODEL`은 호스트 세션 보고값이 아니므로 사용하지 않는다. SessionStart가 주입한 `플러그인 경로:`를 명령의 설치 경로로 사용한다.
 
-`/ulw` runs `node "<플러그인 경로>/scripts/classify-task.mjs" "<task description>"` at the start of every task (before writing `.lazyneon/ulw-scope.md`) and follows its JSON output. The classifier reads `task_kinds` from `skills/ulw/references/model-routing.json`; worker tiers are derived from `subagent_tiers`; only Neon is accepted as the orchestrator family. `ANTIGRAVITY_MODEL_NAME`/`ANTIGRAVITY_MODEL` can supply the host session model; Neon-only work in an Argon/Carbon/Hydrogen session refuses with "switch the model picker to Gemini 4 Neon", because no subagent tier reaches Neon (see `pro` below). Gate tasks run in the host-reported Neon session when its tier meets the requirement: classification records `pending` / `in_session`, never a passed verdict. The session must perform the review and retain evidence. Neon high satisfies the baseline; an evidenced promotion alone produces `xhigh 권장, high로 진행`; unknown levels proceed with a `[미확인]` notice. Protected tasks (`hydrogen_excluded`) also report `delegation: "forbidden"`: they never fan out and refuse non-Neon or Orchestrator sessions. SessionStart persists its report in `.lazyneon/session-model.json`; the shared resolver prefers direct host payload/environment, then workspace state (24-hour limit, matching session ID when supplied). A new SessionStart replaces old state even when unknown. CLI accepts a JSON host payload on stdin alongside the prompt argument. Delegation remains pending and requires real execution evidence.
+`/ulw` runs `node "<플러그인 경로>/scripts/classify-task.mjs" "<task description>"` at the start of every task (before writing `.lazyneon/ulw-scope.md`) and follows its JSON output. The classifier reads `task_kinds` from `skills/ulw/references/model-routing.json`; worker tiers are derived from `subagent_tiers`; the orchestrator is the explicitly verified `orchestrator_models` list (today Neon only — see the tier section below). `ANTIGRAVITY_MODEL_NAME`/`ANTIGRAVITY_MODEL` can supply the host session model; Neon-only work in an Argon/Carbon/Hydrogen session refuses with "switch the model picker to Gemini 4 Neon", because no subagent tier reaches Neon (see `pro` below). The one exception is a Carbon role (`pixel_art_kit`), which proceeds in a Carbon session because no subagent tier reaches Carbon either. A task kind with `second_stage` (`pixel_art_conversion`, `pixel_art_two_stage`) adds a `pixel_art_fix` step on `gemini-4-carbon-medium` after the Neon draft; its action asks the user to switch the session to Carbon, or proceeds when the session already is Carbon. Gate tasks run in the host-reported Neon session when its tier meets the requirement: classification records `pending` / `in_session`, never a passed verdict. The session must perform the review and retain evidence. Neon high satisfies the baseline; an evidenced promotion alone produces `xhigh 권장, high로 진행`; unknown levels proceed with a `[미확인]` notice. Protected tasks (`hydrogen_excluded`) also report `delegation: "forbidden"`: they never fan out and refuse non-Neon or Orchestrator sessions. SessionStart persists its report in `.lazyneon/session-model.json`; the shared resolver prefers direct host payload/environment, then workspace state (24-hour limit, matching session ID when supplied). A new SessionStart replaces old state even when unknown. CLI accepts a JSON host payload on stdin alongside the prompt argument. Delegation remains pending and requires real execution evidence.
 
 | Task kind | Role | Model | Fallback |
 |---|---|---|---|
@@ -153,6 +212,11 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 | `forensic_verdict` | `forensic_verdict` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `count_extract` | `script_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `media_transcribe` | `tool_first` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
+| `pixel_art` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_portrait` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_conversion` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_two_stage` | `pixel_art` | `gemini-4-neon-high` | `-` |
+| `pixel_art_kit` | `pixel_art_kit` | `gemini-4-carbon-medium` | `gemini-4-neon-high` |
 | `mechanical` | `mechanical` | `gemini-4-neon-medium` | `gemini-4-neon-medium` |
 | `plan` | `plan` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `judgment` | `verdict_review` | `gemini-4-neon-high` | `gemini-4-neon-high` |
@@ -160,6 +224,22 @@ The fill-in run used about 4 weekly points for 119 calls (about 0.034 per call).
 | `implementation` | `implementation` | `gemini-4-neon-high` | `gemini-4-neon-medium` |
 | `sensitive` | `pii_inject_docfmt` | `gemini-4-neon-high` | `gemini-4-neon-high` |
 | `long_context` | `long_context` | `gemini-4-neon-high` | `gemini-4-carbon-medium` |
+
+### Element codenames and tiers (2026-12-06)
+
+Google may expose one capability under several element codenames (community report, unverified). Routing therefore classifies every model id into `flash-lite` / `flash` / `pro` / `other` from one table, `model_aliases` in `model-routing.json` (lite, gluon → flash-lite; hydrogen → flash; argon, carbon, neon, cobalt, krypton → pro; ultra → other). Unknown `gemini-<n>-<name>` ids fall back to the name pattern (contains `lite` → flash-lite, `flash` → flash, `pro` → pro); anything else is `unknown`, and doctor warns instead of crashing. The orchestrator is the one explicitly verified list, `orchestrator_models` (today `["gemini-4-neon"]`, matched with the thinking suffix stripped): a pro tier or a `pro`-name pattern is not enough, so `gemini-2.5-pro`, `gemini-3.1-pro-preview`, proton, promethium, carbon, argon, cobalt and krypton keep their tier for display/cost but refuse Neon gates and protected work until an owner adds them to that list — and a differently versioned or prefix-less Neon id (`gemini-2.5-neon`, `gemini-5-neon-high`, bare `neon`) is refused the same way. `tier_models` is a display summary only — doctor lists each tier's configured family, but routing picks models from the explicit role ids. Doctor lists every configured model with its tier and warns on retired (`gemini-4-argon`, `gemini-3.8-flash`, matched by exact family, `-preview` variant, or the same element codename at the same major version) or unknown names.
+
+Each element entry also carries a hex color in `model_colors` (gas-discharge / element colors; unknown = `#8A93A6`). `elementStone()` renders the active model as plain text, `● Neon (#FF4E1A)`, with ANSI truecolor only when a surface opts in and no emoji; host display names (`Gemini 4 Neon (High)`), `models/…` paths and `…-orchestrator` normalize to the element. Stones appear where LazyNeon already reports a model: the plan output (`model_stone`, `steps[].model_stone`, plus `session_model_stone` for the active session model), `session_notice` (which appends the ACTIVE model's stone), the SessionStart model line and the doctor tier list.
+
+### Weekly pool estimate and Carbon weight (2026-12-06, [미측정])
+
+`classify-task.mjs` adds `weekly_pool` to its JSON before a `/ulw` plan runs: `units` = Σ (`plan_calls_per_step` × per-step model weight), `pool` / `pool_units` (default `ultra_5x` = 325 weighted units; `ultra_20x` = 1,300), `share_percent`, and `confirmation_required` when the share exceeds `confirm_threshold_share` (default 0.10). Each planned step counts as `plan_calls_per_step` (default 6, and the documented fallback for a missing or malformed value) model calls rather than one, and the estimate is a LOWER bound (subagent lane × wave fan-out is not expanded), so heavy plans — a Carbon game kit, a two-stage pixel-art job, a 4-lane fan-out — cross the threshold. A single-step review (`이 PR 리뷰해줘`) also stays below it, but any gate split into two or more Neon steps (`최종 리뷰해줘`, `보안 감사해줘`) crosses it. Above the threshold `/ulw` shows `weekly_pool.notice` and asks the user before running the plan. An unreadable config (`quota_pool`/`model_weights` missing, a non-object or `default`-less `model_weights`, a typo'd pool name, a string or out-of-range threshold, a `plan_calls_per_step` below 1 or non-numeric, a negative weight) fails closed: `confirmation_required` stays true, `config_errors` names the problems, and doctor's `antigravity.quota_config` check warns. Relative weights live in one table, `model_weights` (Hydrogen = 1 baseline; Neon 3; Carbon ≈ 6x Hydrogen; Gluon 1; unknown = 2). All weights, pool sizes and the threshold are config values marked [미측정]: the source is one user's unverified community report after the 2026-12-01 reset (Ultra 5x ≈ 325 API-equivalent units/week, 20x ≈ 1,300; the 5-hour meter no longer caps usage; cache reads ≈ 0.1x). No network call or telemetry is involved; this is not a billing or quota measurement.
+
+Wherever Carbon is recommended or switched to (two-stage pixel art, kit, `long_context` fallback), the classifier emits `carbon_notice` with the relative weight in Korean and English (`≈ 6x Hydrogen/단계 … per step [unmeasured]`). The multiple comes from one source, `model_weights` (Carbon / Hydrogen), so changing a weight changes the notice; Carbon stays at `medium`.
+
+### Cache-stable prompt prefix (2026-12-06)
+
+The plugin injects no static rules text (`staticPrefix()` is empty; host rules/skill loaders own it). Its own `runtimeContext()` block emits stable content first (header, companion, plugin version/commit, config, workspace, session model, budget, usage) and dynamic state next (`ulw-scope.md`, `pins.md`, handoff), with the per-run UTC clock last. Handoff interaction ids are volatile and sit with the dynamic tail. Worker prompts follow the same rule: rules → skill → brief in fixed order, and per-run values (clock, random/interaction ids) at the end, never in the cached prefix. This keeps the byte-identical prefix eligible for the 4-Zone implicit cache (`≥4,096 tokens`, 95% discount; rule 9 in `rules/AGENTS.md`).
 
 Size (`single` / `subagents`): (1) ≥3 code-file paths in the prompt (e.g. `src/a.ts src/b.ts src/c.ts`) → subagents; (2) explicit file count ≥3 ("3 files", "3개 파일") → subagents; (3) `modes.subagents.size_signals` keywords ("parallel", "독립적", "여러 파일") → subagents; otherwise single.
 

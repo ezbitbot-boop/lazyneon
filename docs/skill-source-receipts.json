@@ -507,6 +507,20 @@
         ],
         "verification": "local snapshot review; external endpoints not live verified"
       }
+    },
+    {
+      "repo": "vega/vega-lite",
+      "url": "https://github.com/vega/vega-lite",
+      "pinned_sha": null,
+      "keyword": "Declarative chart grammar",
+      "mapped_targets": [
+        "skills/dataviz/templates",
+        "scripts/dataviz-render.mjs"
+      ],
+      "status": "unverified",
+      "kind": "inspiration",
+      "license": "BSD-3-Clause",
+      "note": "Original synthetic chart specifications. The optional browser runtime is supplied locally by the user."
     }
   ]
 }

@@ -1,0 +1,95 @@
+{
+  "title": "어느 구역과 시간대에 방문이 몰리나?",
+  "description": "셀의 숫자는 관찰 나흘 동안 센 방문 횟수다. 가장 많은 조합은 남쪽 구역의 오후로 총 9회다.",
+  "usermeta": {
+    "source": "합성 자료 · 구역별 방문 기록",
+    "unit": "회",
+    "aggregation": "구역과 시간대별 방문 횟수 합계",
+    "period": "2024-04-01 ~ 2024-04-05 (끝 제외)",
+    "timezone": "UTC",
+    "bucketFields": [
+      "구역",
+      "시간대"
+    ],
+    "valueField": "방문",
+    "statusField": "상태"
+  },
+  "data": {
+    "values": [
+      {
+        "구역": "북쪽",
+        "시간대": "오전",
+        "방문": 5,
+        "상태": "observed"
+      },
+      {
+        "구역": "북쪽",
+        "시간대": "오후",
+        "방문": 2,
+        "상태": "observed"
+      },
+      {
+        "구역": "남쪽",
+        "시간대": "오전",
+        "방문": 3,
+        "상태": "observed"
+      },
+      {
+        "구역": "남쪽",
+        "시간대": "오후",
+        "방문": 9,
+        "상태": "observed"
+      }
+    ]
+  },
+  "width": 180,
+  "height": 100,
+  "encoding": {
+    "x": {
+      "field": "시간대",
+      "type": "nominal",
+      "title": "시간대 (UTC)"
+    },
+    "y": {
+      "field": "구역",
+      "type": "nominal",
+      "title": "구역"
+    }
+  },
+  "layer": [
+    {
+      "mark": "rect",
+      "encoding": {
+        "color": {
+          "field": "방문",
+          "type": "quantitative",
+          "title": "방문 (회)",
+          "scale": {
+            "domain": [
+              0,
+              9
+            ],
+            "range": [
+              "#507b93",
+              "#356580"
+            ]
+          },
+          "legend": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "color": "#ffffff"
+      },
+      "encoding": {
+        "text": {
+          "field": "방문",
+          "type": "quantitative",
+          "title": "방문 (회)"
+        }
+      }
+    }
+  ]
+}

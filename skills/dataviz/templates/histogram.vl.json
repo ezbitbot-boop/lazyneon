@@ -1,0 +1,78 @@
+{
+  "title": "싹의 길이는 어느 구간에 몰려 있나?",
+  "description": "싹의 길이를 5 mm씩 나눴다. 5 mm 이상 10 mm 미만인 싹이 7개로 가장 많다. 경계값 10 mm는 다음 구간에 센다.",
+  "usermeta": {
+    "source": "합성 자료 · 싹 길이 측정",
+    "unit": "개",
+    "aggregation": "길이 5 mm 구간별 싹 개수",
+    "period": "2024-04-01 ~ 2024-04-05 (끝 제외)",
+    "timezone": "UTC",
+    "bucketFields": [
+      "시작"
+    ],
+    "valueField": "개수",
+    "statusField": "상태",
+    "bin": {
+      "start": "시작",
+      "end": "끝",
+      "closure": "[)"
+    }
+  },
+  "data": {
+    "values": [
+      {
+        "시작": 0,
+        "끝": 5,
+        "개수": 2,
+        "상태": "observed"
+      },
+      {
+        "시작": 5,
+        "끝": 10,
+        "개수": 7,
+        "상태": "observed"
+      },
+      {
+        "시작": 10,
+        "끝": 15,
+        "개수": 4,
+        "상태": "observed"
+      },
+      {
+        "시작": 15,
+        "끝": 20,
+        "개수": 1,
+        "상태": "observed"
+      }
+    ]
+  },
+  "mark": "bar",
+  "encoding": {
+    "x": {
+      "field": "시작",
+      "type": "quantitative",
+      "title": "싹 길이 (mm)",
+      "bin": "binned",
+      "axis": {
+        "values": [
+          0,
+          5,
+          10,
+          15,
+          20
+        ]
+      }
+    },
+    "x2": {
+      "field": "끝"
+    },
+    "y": {
+      "field": "개수",
+      "type": "quantitative",
+      "title": "싹 (개)",
+      "scale": {
+        "zero": true
+      }
+    }
+  }
+}

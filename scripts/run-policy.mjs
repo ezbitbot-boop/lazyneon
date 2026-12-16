@@ -2,12 +2,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 export const promotionReasons=['failed_verification','interface_change','conflicting_evidence'];
+function promotionEvidence(promotion,gate) {
+ if(!promotionReasons.includes(promotion?.reason)||!gate||promotion.gate!==gate||!Array.isArray(promotion.evidence)) return [];
+ return promotion.evidence;
+}
+function evidenceFile(cwd,file) {
+ try {return fs.statSync(path.resolve(cwd,file)).isFile();} catch {return false;}
+}
 export function promoted(promotion,{cwd=process.cwd(),gate,receipts=[]}={}) {
- if(!promotionReasons.includes(promotion?.reason)||!gate||promotion.gate!==gate||!Array.isArray(promotion.evidence)) return false;
- return promotion.evidence.some(e=>{
+ return promotionEvidence(promotion,gate).some(e=>{
   if(!e||typeof e!=='object') return false;
-  if(typeof e.path==='string') {try {return fs.statSync(path.resolve(cwd,e.path)).isFile();} catch {return false;}}
-  return typeof e.receipt_id==='string'&&receipts.some(r=>r.id===e.receipt_id&&typeof r.log==='string'&&fs.existsSync(path.resolve(cwd,r.log)));
+  if(typeof e.path==='string') return evidenceFile(cwd,e.path);
+  return typeof e.receipt_id==='string'&&receipts.some(r=>r?.id===e.receipt_id&&evidenceFile(cwd,r.log));
+ });
+}
+// The gate API accepts both parent checks and referenced {id, log} promotion evidence.
+export function workerReceiptsForGate(promotion,{cwd=process.cwd(),gate,receipts}) {
+ const references=promotionEvidence(promotion,gate)
+  .filter(e=>typeof e?.receipt_id==='string'&&e.receipt_id.trim()&&typeof e.path!=='string');
+ if(!references.length||!Array.isArray(receipts)) return receipts;
+ // Keep ambiguous batches intact so worker validation can report duplicate IDs.
+ if(new Set(receipts.map(r=>r?.id)).size!==receipts.length) return receipts;
+ const ids=new Set(references.map(e=>e.receipt_id));
+ return receipts.filter(r=>{
+  if(!ids.has(r?.id)) return true;
+  if('command' in r||'exit_code' in r||'output' in r) return true;
+  const logReference=Object.keys(r).every(key=>key==='id'||key==='log');
+  return !(logReference&&evidenceFile(cwd,r.log));
  });
 }
 export function recordReplan(run,replan,cap) {
