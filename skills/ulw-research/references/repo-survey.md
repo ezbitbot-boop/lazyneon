@@ -11,8 +11,8 @@ You are an expert codebase auditor leveraging **Gemini 4 Neon (High)** with 1M t
 
 | Intent | Antigravity Action |
 | --- | --- |
-| Broad exploration / symbol extraction | `invoke_subagent` with `Model: "inherit"` |
-| Architectural risk / boundary critique | `invoke_subagent` with `Model: "inherit"` |
+| Broad exploration / symbol extraction | `invoke_subagent` with `Model: "flash"` |
+| Architectural risk / boundary critique | Evaluate the collected call sites and failure cases in the Neon session |
 | Main survey synthesis | Run in parent with 1M context + structured outputs |
 
 ---
@@ -57,13 +57,13 @@ flowchart TD
 invoke_subagent({
   TypeName: "self",
   Role: "Dependency & Symbol Scout",
-  Model: "inherit",
+  Model: "flash",
   Prompt: "Map all exported types, functions, and cross-package imports in the repository. Output as structured TSV/JSON."
 })
 invoke_subagent({
   TypeName: "self",
   Role: "Error Boundary Scout",
-  Model: "inherit",
+  Model: "flash",
   Prompt: "Search for empty catch blocks, unhandled rejections, and unvalidated external inputs across all services."
 })
 ```

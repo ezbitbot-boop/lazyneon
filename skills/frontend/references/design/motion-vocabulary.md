@@ -12,7 +12,7 @@ Vague motion requests ("make it feel alive", "add some animation") produce vague
 1. **Name before you build.** For every element that moves, write one line in the brief: `Motion: <number> <English name> — <element> — <trigger>`, for example `Motion: 05 Typing indicator — assistant reply bubble — while the reply is pending` or `Motion: 20 Toast — "Saved" — after autosave`. When the user describes a motion in their own words ("grey boxes that shimmer while loading", "회색 박스가 반짝이는 로딩"), map it to the pattern name and confirm the name back in the brief.
 2. **Pick from this list first.** If two names fit, take the one whose "Use" line matches the user's job, not the more striking one. If none fits, name the nearest pattern, write `novel:` with the difference, and record the new mechanism in the `DESIGN.md` Motion & Interaction section before building it.
 3. **Timing comes from `DESIGN.md`.** The durations and easings below are starting defaults. When `DESIGN.md` has motion tokens, they win; when it has none, add the defaults you use to `DESIGN.md` first.
-4. **Every pattern ships its reduced-motion path.** Write movement inside `@media (prefers-reduced-motion: no-preference) { … }` so the reduced path is the default, and check `matchMedia('(prefers-reduced-motion: reduce)')` before starting Web Animations API (WAAPI) motion. Under `reduce`, movement (translate, scale, rotate, parallax, loops) becomes an opacity cross-fade of at most 150 ms or an instant state change; progress indicators keep showing progress. Any state a motion conveys is also given in text or announced (`role="status"`, `aria-live`). Decorative loops that are not progress indicators stop within 5 seconds or get a pause control. Sources: S15, S41, S67, S81, S82, S92.
+4. **Every pattern ships its reduced-motion path.** Write movement inside `@media (prefers-reduced-motion: no-preference) { … }` so the reduced path is the default, and check `matchMedia('(prefers-reduced-motion: reduce)')` before starting Web Animations API (WAAPI) motion. Under `reduce`, movement (translate, scale, rotate, parallax, loops) becomes an opacity cross-fade of at most 150 ms or an instant state change; progress indicators keep showing progress. Any state a motion conveys is also given in text or announced (`role="status"`, `aria-live`). When motion starts automatically, lasts more than 5 seconds and appears alongside other content, give users a way to pause, stop or hide it unless the motion itself is essential. Keep progress values and status text available when decoration stops. Sources: S15, S41, S67, S81, S82, S92.
 5. **Compositor-only by default.** Animate `transform` and `opacity` (and `filter` sparingly). Exceptions are named in the pattern (13 and 15 animate a small SVG stroke; 26 animates one panel's height). Sources: S66, S68.
 
 ## 2. Default timing tokens
@@ -39,18 +39,18 @@ Each entry: **Looks** (one line), **Use**, **Avoid**, **Timing**, **Reduced moti
 - **Looks:** grey blocks shaped like the coming content, with a light band sweeping across them left to right.
 - **Use:** first load of a screen whose layout is known, for waits under about 10 seconds.
 - **Avoid:** waits under 1 second (show nothing for ~300 ms first), layouts you cannot predict, long jobs (use 03), skeletons whose shape differs from the final content (layout shift).
-- **Timing:** sweep 1.2–1.6 s `linear` infinite; content replaces blocks with a 150–200 ms fade.
-- **Reduced motion:** static grey blocks, or a slow opacity pulse; no sweep.
-- **Build:** block `position:relative; overflow:hidden; background:var(--skeleton)`; `::after { content:""; position:absolute; inset:0; transform:translateX(-100%); background:linear-gradient(90deg, transparent, var(--skeleton-hi), transparent); animation:sweep 1.4s linear infinite }`, `@keyframes sweep { to { transform:translateX(100%) } }`. Region gets `aria-busy="true"`; blocks get `aria-hidden="true"`.
+- **Timing:** up to three 1.2–1.6 s linear sweeps; content replaces blocks with a 150–200 ms fade.
+- **Reduced motion:** static grey blocks with a loading status.
+- **Build:** block `position:relative; overflow:hidden; background:var(--skeleton)`; `::after { content:""; position:absolute; inset:0; transform:translateX(-100%); background:linear-gradient(90deg, transparent, var(--skeleton-hi), transparent); animation:sweep 1.4s linear 3 }`, `@keyframes sweep { to { transform:translateX(100%) } }`. Region gets `aria-busy="true"`; blocks get `aria-hidden="true"`.
 - **Sources:** S22, S16, S44, S69
 
 ### 02 Spinner — 스피너
 - **Looks:** a ring or arc rotating in place.
 - **Use:** unknown-length waits of about 2–10 seconds for one region or control.
 - **Avoid:** waits under 1 second (it flashes), waits over 10 seconds (use 03 with an estimate), full screens with a known layout (use 01).
-- **Timing:** one turn per 0.8–1.2 s `linear` infinite; appear only after a 300–500 ms delay.
-- **Reduced motion:** keep an indicator but slow the rotation or swap it for an opacity pulse; always pair with "Loading…" text.
-- **Build:** `border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin 1s linear infinite`, `@keyframes spin { to { transform:rotate(1turn) } }`. Delay with `opacity:0; animation:show 0s .4s forwards, spin 1s linear infinite`. Label it with `role="status"`.
+- **Timing:** up to four turns at 0.8–1.2 s each, starting after a 300–500 ms delay.
+- **Reduced motion:** show a static indicator with visible "Loading…" status text.
+- **Build:** `border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin 1s linear .4s 4`, `@keyframes spin { to { transform:rotate(1turn) } }`. Put rotation inside the no-preference query. Keep “Loading…” in a `role="status"` element and mark the decorative ring `aria-hidden="true"`. Where other content is available, end the rotation within 5 seconds or supply a stop control.
 - **Sources:** S23, S06, S45
 
 ### 03 Progress bar — 진행률 바
@@ -59,16 +59,16 @@ Each entry: **Looks** (one line), **Use**, **Avoid**, **Timing**, **Reduced moti
 - **Avoid:** fake progress you cannot measure (it stalls at 99%); moving backwards.
 - **Timing:** tween between reported values over 200–300 ms ease-out.
 - **Reduced motion:** jump to each new value without the tween.
-- **Build:** native `<progress max="100" value="40">`, or a fill with `transform:scaleX(var(--p)); transform-origin:left; transition:transform .25s` plus `role="progressbar" aria-valuenow`.
+- **Build:** use `<label for="upload">Upload progress</label> <progress id="upload" max="100" value="40">40%</progress>`. For a custom fill, give its container `role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40"` and update the value with the visual fill.
 - **Sources:** S23, S24, S46, S47
 
 ### 04 Indeterminate progress bar — 불확정 진행 바
 - **Looks:** a short segment sliding repeatedly along a thin track, often at the top of a page or panel.
 - **Use:** unknown-length work tied to a page navigation or one region.
 - **Avoid:** measurable work (use 03), waits over 10 seconds.
-- **Timing:** one pass per 1.5–2 s, ease-in-out, infinite.
-- **Reduced motion:** a static or slowly pulsing stripe with "Loading" text.
-- **Build:** track `overflow:hidden`; `::before { width:40%; animation:slide 1.6s cubic-bezier(.65,0,.35,1) infinite }`, `@keyframes slide { from { transform:translateX(-100%) } to { transform:translateX(250%) } }`.
+- **Timing:** two passes of 1.5–2 s each, ease-in-out.
+- **Reduced motion:** a static stripe with "Loading" text.
+- **Build:** track `overflow:hidden`; `::before { width:40%; animation:slide 1.6s cubic-bezier(.65,0,.35,1) 2 }`, `@keyframes slide { from { transform:translateX(-100%) } to { transform:translateX(250%) } }`.
 - **Sources:** S06, S74, S23
 
 ### 05 Typing indicator — 타이핑 인디케이터
@@ -76,8 +76,8 @@ Each entry: **Looks** (one line), **Use**, **Avoid**, **Timing**, **Reduced moti
 - **Use:** chat, when a person or assistant is composing and a reply is expected soon.
 - **Avoid:** as a general loader; once streamed text is already visible; leaving it on after activity stops.
 - **Timing:** loop 1.2–1.4 s ease-in-out; each dot rises about 4 px; 0.15–0.2 s delay between dots.
-- **Reduced motion:** dots fade in sequence without moving, or a static "typing…" label.
-- **Build:** `.dot { animation:bounce 1.2s ease-in-out infinite }`, `.dot:nth-child(2) { animation-delay:.15s }`, `.dot:nth-child(3) { animation-delay:.3s }`, `@keyframes bounce { 0%, 60%, 100% { transform:none } 30% { transform:translateY(-4px) } }`. Announce "… is typing" once through a polite live region, never per loop.
+- **Reduced motion:** show a static "typing…" label.
+- **Build:** `.dot { animation:bounce 1.2s ease-in-out 3 }`, `.dot:nth-child(2) { animation-delay:.15s }`, `.dot:nth-child(3) { animation-delay:.3s }`, `@keyframes bounce { 0%, 60%, 100% { transform:none } 30% { transform:translateY(-4px) } }`. Announce "… is typing" once through a polite live region, never per loop.
 - **Sources:** S43, S23, S41
 
 ### 06 Button loading state — 버튼 로딩 상태
@@ -225,7 +225,7 @@ Each entry: **Looks** (one line), **Use**, **Avoid**, **Timing**, **Reduced moti
 - **Avoid:** non-critical information (use a non-modal surface), long flows, opening on page load.
 - **Timing:** enter 200–300 ms decelerate; exit 150–200 ms accelerate.
 - **Reduced motion:** opacity fade only.
-- **Build:** `<dialog>` opened with `showModal()`; `dialog { opacity:0; transform:scale(.95); transition:opacity .25s, transform .25s, overlay .25s allow-discrete, display .25s allow-discrete }`, `dialog[open] { opacity:1; transform:none }`, `@starting-style { dialog[open] { opacity:0; transform:scale(.95) } }`; fade `::backdrop` the same way; return focus to the trigger on close.
+- **Build:** open with `showModal()`. Use `dialog { opacity:0; transition-property:opacity, transform, overlay, display; transition-behavior:allow-discrete; transition-duration:175ms; transition-timing-function:cubic-bezier(0.3, 0, 0.8, 0.15) } dialog[open] { opacity:1; transition-duration:250ms; transition-timing-function:cubic-bezier(0.05, 0.7, 0.1, 1) } @starting-style { dialog[open] { opacity:0 } }`. Use `@media (prefers-reduced-motion: no-preference) { dialog { transform:scale(.95) } dialog[open] { transform:none } @starting-style { dialog[open] { transform:scale(.95) } } }` for the scale. Use `@media (prefers-reduced-motion: reduce) { dialog, dialog[open] { transition-duration:100ms } }`. Return focus to the trigger on close.
 - **Sources:** S29, S52, S53, S54, S89, S78
 
 ### 22 Bottom sheet — 바텀 시트
@@ -243,16 +243,16 @@ Each entry: **Looks** (one line), **Use**, **Avoid**, **Timing**, **Reduced moti
 - **Avoid:** hiding primary desktop navigation in it, more than one drawer at a time.
 - **Timing:** enter 250–300 ms decelerate; exit about 200 ms accelerate.
 - **Reduced motion:** fade, no slide.
-- **Build:** `transform:translateX(-100%)` → `none` on an open `<dialog>` or `[popover]`; trap focus, close on Escape, return focus to the trigger.
+- **Build:** animate from `translateX(-100%)` to `none` inside the no-preference query. For a blocking drawer use `dialog.showModal()`, set initial focus inside and provide a close button and Escape dismissal. Return focus to its trigger on close. A nonmodal `popover` keeps the normal Tab order into and out of the panel.
 - **Sources:** S10, S31, S75
 
 ### 24 Tooltip fade — 툴팁 페이드
 - **Looks:** a small label fades in next to the element after a short hover or focus delay, nudging a few pixels away from it.
-- **Use:** naming icon-only controls, brief supplementary hints.
+- **Use:** brief supplementary hints for controls that already have a name.
 - **Avoid:** essential information, interactive content inside (use 25), touch-only layouts.
 - **Timing:** show after 300–500 ms; fade 100–150 ms; hide at once or within 100 ms.
 - **Reduced motion:** fade only, no nudge; the delay stays.
-- **Build:** `role="tooltip"` element linked with `aria-describedby`, shown on hover and on focus, dismissible with Escape and hoverable without vanishing; position it with CSS anchor positioning or a measured offset.
+- **Build:** give the icon button its own name, e.g. `<button aria-label="Save" aria-describedby="save-hint">…</button>`. Link its supplemental hint with `<span id="save-hint" role="tooltip">Saves a local copy</span>`. Show it on hover and focus, keep it visible while hovered, and dismiss it on Escape.
 - **Sources:** S32, S90, S91, S56
 
 ### 25 Dropdown unfold — 드롭다운 펼침
@@ -336,8 +336,8 @@ Each entry: **Looks** (one line), **Use**, **Avoid**, **Timing**, **Reduced moti
 - **Use:** long articles and documentation pages.
 - **Avoid:** short pages, application screens, competing with a page-load bar.
 - **Timing:** mapped 1:1 to scroll position; no duration, no easing.
-- **Reduced motion:** may stay, because it moves only as the user scrolls and never on its own; drop it if it is decorative.
-- **Build:** `.progress { transform-origin:left; animation:grow linear both; animation-timeline:scroll(root) }`, `@keyframes grow { from { transform:scaleX(0) } to { transform:scaleX(1) } }`.
+- **Reduced motion:** disable continuous scaling. If position matters, show a percentage or section number in text. WCAG 2.3.3 (AAA) covers nonessential interaction-triggered motion.
+- **Build:** hide the decorative bar by default. Use `@media (prefers-reduced-motion: no-preference) { .progress { display:block; transform-origin:left; animation:grow linear both; animation-timeline:scroll(root) } }` with `@keyframes grow { from { transform:scaleX(0) } to { transform:scaleX(1) } }`.
 - **Sources:** S61, S79, S81
 
 ### 34 Hide-on-scroll header — 스크롤 시 헤더 숨김

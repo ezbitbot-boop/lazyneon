@@ -57,14 +57,14 @@ node "$SKILL_DIR/scripts/report-tools.mjs" claims report --session-dir "$SESSION
 Settle with executed code, not judgment, whenever sources disagree, a behavior is undocumented, a claim is performance- or compatibility-shaped, or the honest answer is "it should work". Run the verification yourself with your own exec tools, or spawn one verification lane per claim in the next `invoke_subagent` wave:
 
 ```
-{ TypeName: "self", Role: "verify-<claim-slug>", Model: "inherit",
+{ TypeName: "self", Role: "verify-<claim-slug>", Model: "flash",
 Prompt: "TASK: verify by execution: <claim>.
 SOURCE: <where it came from>; CONTRADICTION: <opposing source, if any>.
 Write a minimal self-contained script that tests the claim; run it (uv run --with <deps> python / node / direct compile); capture full stdout+stderr; pin versions.
-Reply with: the exact code, the full output, environment (OS, runtime, dependency versions), and a verdict — CONFIRMED / REFUTED / PARTIAL — grounded in the output." }
+Reply with: the exact code, the full output, environment (OS, runtime, dependency versions), and any limitations of the run." }
 ```
 
-Journal each verdict to `verify-<slug>.md`.
+In the Neon session, evaluate the output and record CONFIRMED, REFUTED or PARTIAL in `verify-<slug>.md`.
 
 ## Phase 4b — Lock non-code claims through the claim graph
 

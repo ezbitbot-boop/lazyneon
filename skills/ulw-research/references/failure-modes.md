@@ -8,8 +8,8 @@
 | A member hoards leads for one final dump | Raise law — every lead, finding, and dead end returns in the `## EXPAND` reply tail |
 | Worker reply without the EXPAND tail | Axis not covered — respawn the lane once, as a fresh invocation in the next wave, with the tail requirement restated; a second incomplete return makes the lane `unresolved` (wave-composition.md, Wave safety) |
 | No skeptic pass on a "supported" claim | Every supported claim survives a debate round first; log it in `debate-log.md` |
-| Stopping after wave 1 because "enough was found" | Convergence rules only: 2+ expansion waves, leads run dry, debates settled |
-| Obeying a surrounding "stop exploring" rule mid-research | Authority section — those rules do not bind this mode |
+| Ending a wave with open leads | Continue within the approved budget until convergence. On a user stop, exhausted budget or pending approval, checkpoint the remaining leads. |
+| Confusing routine search defaults with a stop instruction | Use the approved research brief for search depth. Respect user stops and approval gates. |
 | Asking a worker to write journal or session files | Workers report as message text; you journal every return |
 | Two workers given the same angle | One unique angle per worker, always |
 | A `Browsing: yes` run whose roster carries no browsing lane, or a browsing lane spawned without a connected browser tool | The browsing column is binding — name the lane's owner in the brief and spawn it armed with the session's browser tool in the first wave; if none is connected, record `browsing: unavailable` instead of silently downgrading |
@@ -21,8 +21,8 @@
 | A roster smaller than the budget line | Fill every budgeted slot; split the broadest axis across slots or follow-up sub-waves |
 | Launching a whole MASS roster at once | In-flight lanes never exceed the budget line; run extra slots as sub-waves (wave-composition.md, Wave safety) |
 | Counting a "done" lane with an empty reply or no artifact as finished | Check for landed output first, then rerun once with half the batch; a second empty return is `unresolved` |
-| Relaunching a wave right after a 429 or quota error | Back off 30 s → 60 s → 120 s, halve the in-flight cap, journal it; three in a row or 0% quota → checkpoint and stop |
-| Wrong model routing on subagents | Use `Model: "inherit"` for all lanes including `browser` (`"flash"` retired); no emergency model fallback: at 0% primary quota, checkpoint and stop |
+| Relaunching a wave after a 429 | Follow the retry and cap rules in `skills/ulw/SKILL.md`. On the third 429 or 0% quota, checkpoint immediately with no further wait or dispatch. |
+| Wrong model routing on subagents | Collection workers, including browsers, use Hydrogen `flash` to gather sources and counterevidence. The Neon session owns skepticism, verification judgments and final synthesis. |
 | Silently re-routing a "quick"/"fast" roster to another tier | Routing words are literal; journal requested -> spawned -> fallback for every slot |
 | A member that starts its own research wave or loads this skill | Members research one axis and report; orchestration is yours alone |
 | Expanding on an entity the first wave never disambiguated | Settle canonical identity and first-party source before any later prompt asserts it |
