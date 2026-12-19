@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -91,6 +91,24 @@ test('renderer CLI writes the fallback and preserves output on missing bundles o
   assert.equal(blocked.status, 1);
   assert.match(blocked.stderr, /offline/);
   assert.equal(readFileSync(output, 'utf8'), page);
+});
+
+test('HTML export preserves the input spec and local bundles even through hard links', t => {
+  const dir = scratch(t), file = join(dir, 'input.json'), alias = join(dir, 'alias.html');
+  const cli = fileURLToPath(new URL('../scripts/dataviz-render.mjs', import.meta.url));
+  const source = JSON.stringify(load('scatter'));
+  writeFileSync(file, source);
+  linkSync(file, alias);
+  const bundles = ['vega.min.js', 'vega-lite.min.js'].map(name => join(dir, name));
+  for (const bundle of bundles) writeFileSync(bundle, '// local bundle');
+  for (const output of [file, alias, ...bundles]) {
+    const options = bundles.includes(output) ? ['--vega-dir', dir] : [];
+    const res = spawnSync(process.execPath, [cli, file, output, ...options], {encoding:'utf8'});
+    assert.equal(res.status, 1, output);
+    assert.match(res.stderr, /output.*input/i);
+    assert.equal(readFileSync(file, 'utf8'), source);
+    for (const bundle of bundles) assert.equal(readFileSync(bundle, 'utf8'), '// local bundle');
+  }
 });
 
 test('sparse rows retain every original value without a quadratic HTML table', () => {

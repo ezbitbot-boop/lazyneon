@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import {readFileSync, writeFileSync} from 'node:fs';
+import {readFileSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {isMainModule} from './is-main.mjs';
@@ -10,9 +10,11 @@ const escaped = {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}
 const html = text => String(text).replace(/[&<>"']/g, c => escaped[c]);
 const scriptJSON = value => JSON.stringify(value).replace(/</g, '\\u003c');
 
+const bundlePaths = dir => ['vega.min.js', 'vega-lite.min.js'].map(name => join(dir, name));
+
 function chartScripts(dir) {
-  const bundles = ['vega.min.js', 'vega-lite.min.js'].map(name => {
-    const source = readFileSync(join(dir, name), 'utf8');
+  const bundles = bundlePaths(dir).map(file => {
+    const source = readFileSync(file, 'utf8');
     return '<script>' + source.replace(/<\/script/gi, '<\\/script') + '</script>';
   });
   return [...bundles, `<script>
@@ -107,8 +109,16 @@ if (isMainModule(import.meta.url)) {
   try {
     const {positionals, values} = parseArgs({allowPositionals: true, options: {'vega-dir': {type:'string'}}});
     if (positionals.length !== 2) throw new Error('Usage: node scripts/dataviz-render.mjs spec.vl.json output.html [--vega-dir directory]');
-    const spec = JSON.parse(readFileSync(positionals[0], 'utf8'));
-    writeFileSync(positionals[1], renderHTML(spec, values['vega-dir']));
+    const [input, output] = positionals, dir = values['vega-dir'];
+    const dest = statSync(output, {bigint:true, throwIfNoEntry:false});
+    if (dest) {
+      for (const file of [input, ...(dir ? bundlePaths(dir) : [])]) {
+        const src = statSync(file, {bigint:true});
+        if (src.dev === dest.dev && src.ino === dest.ino) throw new Error(`Output would overwrite input: ${file}`);
+      }
+    }
+    const spec = JSON.parse(readFileSync(input, 'utf8'));
+    writeFileSync(output, renderHTML(spec, dir));
   } catch (e) {
     console.error(e.message);
     process.exitCode = 1;
