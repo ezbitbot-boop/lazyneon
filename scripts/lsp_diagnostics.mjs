@@ -12,10 +12,12 @@ const CODE_EXTS = new Set([".mjs", ".js", ".cjs", ".ts", ".tsx", ".py", ".json"]
 const VALID_CMDS = new Set(["check", "snapshot", "verify", "rename-preview"]);
 
 function checkTsSyntax(src) {
-	if (/(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*:\s*=|=\s*;|^\s*(?:import|export)\s*;|^\s*import\s+from\b|^\s*export\s+(?:const|let|var|function|class|type|interface)\s*;/m.test(src)) {
+	// Match regex literals only where an expression can start, so division stays visible.
+	const nonCode = /\/\*[\s\S]*?\*\/|\/\/.*$|'(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*"|`(?:\\.|[^`\\])*`|(?=\/)(?<=(?:^|[=(,:!&|?;\[>{]|\breturn)\s*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[dgimsuvy]*/gm;
+	const stripped = src.replace(nonCode, (m) => (m.startsWith("//") || m.startsWith("/*") ? " " : '""'));
+	if (/(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*:\s*=|=\s*;|^\s*(?:import|export)\s*;|^\s*import\s+from\b|^\s*export\s+(?:const|let|var|function|class|type|interface)\s*;/m.test(stripped)) {
 		return "Malformed TypeScript declaration or import/export";
 	}
-	const stripped = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gm, (m) => (m.startsWith("//") || m.startsWith("/*") ? " " : '""'));
 	const stack = [];
 	const pairs = { "}": "{", ")": "(", "]": "[" };
 	for (const ch of stripped) {
@@ -98,7 +100,7 @@ function runBatchCheck(cmd, args, files, env) {
 
 export function runDiagnosticsCheck({ files = [], root = process.cwd() } = {}) {
 	const rootAbs = resolve(root);
-	const targets = files.length > 0 ? files.map((f) => (existsSync(f) ? resolve(f) : resolve(rootAbs, f))) : walkFiles(rootAbs, CODE_EXTS);
+	const targets = files.length > 0 ? files.map((f) => resolve(rootAbs, f)) : walkFiles(rootAbs, CODE_EXTS);
 	const existing = targets.filter((f) => existsSync(f));
 	const jsErrs = runBatchCheck(process.execPath, ["--experimental-vm-modules", "--no-warnings", "-e", BATCH_JS_WORKER], existing.filter((f) => /\.(?:mjs|js|cjs)$/i.test(f)), process.env);
 	const pyErrs = runBatchCheck(process.platform === "win32" ? "python" : "python3", ["-B", "-c", BATCH_PY_WORKER], existing.filter((f) => /\.py$/i.test(f)), { ...process.env, PYTHONDONTWRITEBYTECODE: "1" });

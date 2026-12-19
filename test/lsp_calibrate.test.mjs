@@ -14,6 +14,32 @@ const referenceRoot = pluginRoot;
 const lspScript = join(pluginRoot, "scripts", "lsp_diagnostics.mjs");
 const mdGuardScript = join(pluginRoot, "scripts", "markdown_structure_guard.mjs");
 
+test("lsp --files resolves relative paths under --root even when the caller has a namesake", (t) => {
+	const cwd = mkdtempSync(join(tmpdir(), "lazyneon-lsp-root-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	const root = join(cwd, "project");
+	mkdirSync(root);
+	writeFileSync(join(cwd, "config.json"), "{}");
+	writeFileSync(join(root, "config.json"), "{ broken }");
+
+	const check = spawnSync(process.execPath, [lspScript, "check", "--root", root, "--files", "config.json"], { cwd, encoding: "utf8" });
+	assert.equal(check.status, 1, check.stderr);
+	assert.equal(JSON.parse(check.stdout).diagnostics[0].file, "config.json");
+});
+
+test("lsp ignores malformed declaration examples in TypeScript comments and literals", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "lazyneon-lsp-ts-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	writeFileSync(join(root, "docs.ts"), "// const broken: = 1;\nexport const example = 'let x = ;';");
+	writeFileSync(join(root, "pattern.ts"), "const punctuation = /[)=;]/;");
+	writeFileSync(join(root, "broken.ts"), "const broken = /* missing value */ ;");
+	writeFileSync(join(root, "quotes.ts"), 'const quote = /"/;\nconst broken = ;\nconst value = "ok";');
+	writeFileSync(join(root, "division.ts"), "const ratio = total / (sum / count;");
+
+	const result = runDiagnosticsCheck({ root });
+	assert.deepEqual(result.diagnostics.map((d) => d.file).sort(), ["broken.ts", "division.ts", "quotes.ts"]);
+});
+
 test("lsp_diagnostics.mjs: check passes on valid .mjs, .py, .json files", () => {
 	const dir = mkdtempSync(join(tmpdir(), "lazyneon-lsp-ok-"));
 	try {
