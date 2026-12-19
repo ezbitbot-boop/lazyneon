@@ -98,7 +98,8 @@ export function extractSymbolsAndImports(text, isPy = false) {
 		for (const m of cleaned.matchAll(/\bexport\s+(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/g)) {
 			symbols.add(m[1]);
 		}
-		for (const m of cleaned.matchAll(/\bimport\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g)) rawImports.add(m[1]);
+		// A binding clause may include quoted names inside braces, but cannot span other imports.
+		for (const m of cleaned.matchAll(/\bimport\s+(?:[^"'();{}]*(?:\{[^}]*\}\s*)?\bfrom\s+)?["']([^"']+)["']/g)) rawImports.add(m[1]);
 		for (const m of cleaned.matchAll(/\bexport\s+[\s\S]*?\s+from\s+["']([^"']+)["']/g)) rawImports.add(m[1]);
 		for (const m of cleaned.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)) rawImports.add(m[1]);
 	}
@@ -199,11 +200,11 @@ export function findImpactedTests(graph, changedFiles) {
 }
 
 function collectGitChanged(root) {
-	const parse = (out) => (out || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-	const head = spawnSync("git", ["diff", "--name-only", "HEAD"], { cwd: root, encoding: "utf8" });
+	const parse = (out) => (out || "").split("\0").filter(Boolean);
+	const head = spawnSync("git", ["diff", "--name-only", "-z", "HEAD"], { cwd: root, encoding: "utf8" });
 	const list = !head.error && head.status === 0 ? parse(head.stdout) : [];
 	if (list.length > 0) return list;
-	const wt = spawnSync("git", ["diff", "--name-only"], { cwd: root, encoding: "utf8" });
+	const wt = spawnSync("git", ["diff", "--name-only", "-z"], { cwd: root, encoding: "utf8" });
 	return !wt.error && wt.status === 0 ? parse(wt.stdout) : [];
 }
 

@@ -97,6 +97,35 @@ test("gates-layout.mjs: preserves 10 constants, skips print shrink on web docs, 
 	assert.ok(headingRes.defects.some((d) => d.code === "layout_heading_spacing_inversion"));
 });
 
+test("selfcheck_stats keeps an interrupted recheck separate from the next user request", (t) => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "lazyneon-stats-turn-"));
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	const logs = path.join(root, "conversation", ".system_generated", "logs");
+	fs.mkdirSync(logs, { recursive: true });
+	const check = { type: "SYSTEM_MESSAGE", content: "Stop hook blocked termination: [SELF-CHECK]\n1. [claim]" };
+	const steps = [
+		{ type: "PLANNER_RESPONSE", content: "First answer" },
+		check,
+		{ type: "USER_INPUT", content: "New task" },
+		{ type: "PLANNER_RESPONSE", content: "Different answer", model: "Neon", effort: "high", task: "review",
+			verification: { before_pass: false, after_pass: true, evidence: ["result.log"] } },
+		check,
+		{ type: "PLANNER_RESPONSE", content: "점검: 근거 있음" },
+		check,
+		{ type: "USER_MESSAGE", content: "Another request" },
+		{ type: "PLANNER_RESPONSE", content: "Another answer" },
+	];
+	fs.writeFileSync(path.join(logs, "transcript_full.jsonl"), steps.map((s) => JSON.stringify(s)).join("\n"));
+	const out = path.join(root, "stats.json");
+	const result = spawnSync(process.execPath, [SELFCHECK_SCRIPT, "--brain", root, "--out", out], { encoding: "utf8" });
+	assert.equal(result.status, 0, result.stderr);
+	const stats = JSON.parse(fs.readFileSync(out, "utf8"));
+	assert.deepEqual(stats.reasks.map((r) => r.outcome), ["unknown", "passed", "unknown"]);
+	assert.deepEqual(stats.reasks.map((r) => r.effect.answer_changed), [null, true, null]);
+	assert.equal(stats.reasks[0].effect.improved, null);
+	assert.equal(stats.by_model["Neon/high/review"], undefined);
+});
+
 test("selfcheck_stats.mjs: aggregates passed/corrected via --out without touching HOME and rejects unknown positional args", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lazyneon-scstats-"));
 	try {

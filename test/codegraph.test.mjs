@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,6 +19,39 @@ function runCli(script, args = []) {
 	}
 	return { status: res.status, stdout: res.stdout, stderr: res.stderr, json };
 }
+
+test("codegraph --changed finds affected tests for Korean filenames quoted by Git", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "lazyneon-cg-git-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const git = (...args) => execFileSync("git", args, { cwd: root });
+	git("init", "-q");
+	git("config", "core.quotePath", "true");
+	writeFileSync(join(root, "요금 표.mjs"), "export const rate = 1;");
+	writeFileSync(join(root, "rate.test.mjs"), 'import { rate } from "./요금 표.mjs";');
+	git("add", ".");
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "init");
+	writeFileSync(join(root, "요금 표.mjs"), "export const rate = 2;");
+
+	const result = runCli(SCRIPTS.codegraph, ["tests", "--changed", "--root", root]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(result.json.tests, ["rate.test.mjs"]);
+	assert.deepEqual(result.json.changed, ["요금 표.mjs"]);
+});
+
+test("codegraph keeps side-effect imports before a named import in the test graph", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "lazyneon-cg-import-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	writeFileSync(join(root, "setup.mjs"), "globalThis.ready = true;");
+	writeFileSync(join(root, "api.mjs"), "export const ready = globalThis.ready;");
+	writeFileSync(join(root, "api.test.mjs"), 'import "./setup.mjs"\nimport {\n ready\n} from "./api.mjs";');
+	writeFileSync(join(root, "lazy.test.mjs"), 'const load = () => import ("./api.mjs");\nimport "./setup.mjs";\nimport { ready } from "./api.mjs";');
+
+	for (const changed of ["setup.mjs", "api.mjs"]) {
+		const result = runCli(SCRIPTS.codegraph, ["tests", "--root", root, "--changed", changed]);
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(result.json.tests, ["api.test.mjs", "lazy.test.mjs"], changed);
+	}
+});
 
 test("codegraph.mjs Personalized PageRank handoff & reverse-import test discovery", () => {
 	const tmp = mkdtempSync(join(tmpdir(), "lazyneon-cg-"));
