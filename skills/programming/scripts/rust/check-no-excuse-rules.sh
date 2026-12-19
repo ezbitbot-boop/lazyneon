@@ -53,6 +53,10 @@ for file in "$@"; do
     # Track #[cfg(test)] regions for per-line exemptions.
     in_cfg_test=0
     cfg_test_brace_depth=0
+    async_pending=0
+    async_depth=0
+    reason_re='reason[[:space:]]*=[[:space:]]*"[^"]+"'
+    prev_code=""
     line_no=0
 
     while IFS= read -r raw_line || [ -n "$raw_line" ]; do
@@ -83,6 +87,24 @@ for file in "$@"; do
         # explanatory prose do not trip the regexes.
         code_only="${line%%//*}"
 
+        # An async signature may span lines before the body or a trait semicolon.
+        if [[ "$code_only" =~ (^|[[:space:]])async[[:space:]]+fn[[:space:]] ]]; then
+            async_pending=1
+        fi
+        if (( async_pending || async_depth > 0 )); then
+            body="$code_only"
+            if [[ "$body" == *'"'* ]]; then body=$(printf '%s' "$body" | sed 's/"[^"]*"//g'); fi
+            opens="${body//[^\{]/}"
+            closes="${body//[^\}]/}"
+            if [[ -n "$opens" || "$body" == *";"* ]]; then async_pending=0; fi
+            if (( !exempt && (async_depth > 0 || ${#opens} > 0) )) &&
+               [[ "$body" =~ (std::thread::sleep|std::fs::[a-z_]+|reqwest::blocking::[a-z_]+)[[:space:]]*\( ]]; then
+                report "$file" "$line_no" "blocking-in-async" "use an async operation or move the blocking work into spawn_blocking"
+            fi
+            async_depth=$((async_depth + ${#opens} - ${#closes}))
+            if (( async_depth < 0 )); then async_depth=0; fi
+        fi
+
         if [ "$exempt" -eq 0 ]; then
             # .unwrap()
             if [[ "$code_only" =~ \.unwrap\(\) ]]; then
@@ -95,10 +117,13 @@ for file in "$@"; do
 
             # .expect("...")
             if [[ "$code_only" =~ \.expect\( ]]; then
-                prev_line=$(sed -n "$((line_no - 1))p" "$file" 2>/dev/null || true)
-                if [[ ! "$prev_line" =~ //[[:space:]]*SAFE-EXPECT: ]]; then
-                    report "$file" "$line_no" "expect" ".expect() outside tests - use ? or annotate previous line with // SAFE-EXPECT: <reason>"
+                if [[ ! "$prev_code" =~ \#\[expect\(clippy::expect_used, || ! "$prev_code" =~ $reason_re ]]; then
+                    report "$file" "$line_no" "expect" ".expect() outside tests - propagate the error or document the invariant with #[expect(clippy::expect_used, reason = ...)]"
                 fi
+            fi
+
+            if [[ "$code_only" =~ ^[[:space:]]*let[[:space:]]+_[[:space:]]*=[[:space:]]*[[:alnum:]_:.]+\( ]]; then
+                report "$file" "$line_no" "discarded-result" "handle or propagate the result of the call"
             fi
 
             # todo!() / unimplemented!() / unreachable!()
@@ -128,13 +153,12 @@ for file in "$@"; do
             fi
         fi
 
-        # #[allow(clippy::...)] without preceding // CLIPPY-ALLOW: justification
-        if [[ "$code_only" =~ \#\[allow\(clippy:: ]]; then
-            prev_line=$(sed -n "$((line_no - 1))p" "$file" 2>/dev/null || true)
-            if [[ ! "$prev_line" =~ //[[:space:]]*CLIPPY-ALLOW: ]]; then
-                report "$file" "$line_no" "unjustified-clippy-allow" "#[allow(clippy::...)] without // CLIPPY-ALLOW: <reason> on previous line"
-            fi
+        if [[ "$code_only" =~ ^[[:space:]]*\#\[allow\( ]]; then
+            report "$file" "$line_no" "allow-attribute" "use #[expect(lint, reason = ...)] for a justified exception"
+        elif [[ "$code_only" =~ ^[[:space:]]*\#\[expect\(.*\) && ! "$code_only" =~ $reason_re ]]; then
+            report "$file" "$line_no" "expect-without-reason" "include a reason in #[expect(...)]"
         fi
+        prev_code="$code_only"
 
         # Narrowing numeric `as` casts - heuristic flag for human review.
         # Catches the common shapes; precise type analysis belongs to clippy::cast_possible_truncation.

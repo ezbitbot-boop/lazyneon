@@ -41,47 +41,17 @@ let _ts: typeof tsType | undefined
 
 function loadTs(): typeof tsType {
   if (_ts) return _ts
-  for (const base of [path.join(process.cwd(), "package.json"), import.meta.url]) {
-    try {
-      const req = createRequire(base)
-      const m = req("typescript") as typeof tsType & { default?: typeof tsType }
-      if (m && typeof m.createSourceFile === "function") {
-        _ts = m
-        return m
-      }
-      if (m?.default && typeof m.default.createSourceFile === "function") {
-        _ts = m.default
-        return m.default
-      }
-    } catch {
-      // try next candidate
-    }
+  // An installed skill must use the compiler from the project it is checking.
+  const project = createRequire(path.join(process.cwd(), "package.json"))
+  let compiler: string
+  try {
+    compiler = project.resolve("typescript")
+  } catch {
+    console.error('cannot resolve "typescript" from the caller project. Install it with bun add -d typescript.')
+    process.exit(2)
   }
-  const candidates = [
-    process.env.NODE_PATH ? path.join(process.env.NODE_PATH, "typescript/lib/typescript.js") : "",
-    process.env.APPDATA ? path.join(process.env.APPDATA, "npm/node_modules/typescript/lib/typescript.js") : "",
-    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "npm/node_modules/typescript/lib/typescript.js") : "",
-    process.env.ProgramFiles ? path.join(process.env.ProgramFiles, "nodejs/node_modules/typescript/lib/typescript.js") : "",
-    process.env.USERPROFILE ? path.join(process.env.USERPROFILE, ".bun/install/global/node_modules/typescript/lib/typescript.js") : "",
-    process.env.HOME ? path.join(process.env.HOME, ".bun/install/global/node_modules/typescript/lib/typescript.js") : "",
-    "/opt/homebrew/lib/node_modules/typescript/lib/typescript.js",
-    "/usr/local/lib/node_modules/typescript/lib/typescript.js",
-  ].filter(Boolean)
-  for (const cand of candidates) {
-    if (fs.existsSync(cand)) {
-      const req = createRequire(cand)
-      const m = req(cand) as typeof tsType & { default?: typeof tsType }
-      if (m && typeof m.createSourceFile === "function") {
-        _ts = m
-        return m
-      }
-      if (m?.default && typeof m.default.createSourceFile === "function") {
-        _ts = m.default
-        return m.default
-      }
-    }
-  }
-  throw new Error("Cannot find package 'typescript'. Install it locally or globally (e.g. bun add -d typescript or npm i -g typescript).")
+  _ts = project(compiler) as typeof tsType
+  return _ts
 }
 
 type RuleId =
