@@ -51,6 +51,8 @@ test('completion evidence matches whole test results and exit codes',()=>{
  assert.equal(completionEvidence('검증 완료. 1012 passed, exit 0',receipt,workspace),true);
  assert.equal(completionEvidence('검증 완료. 012 passed',receipt,workspace),false);
  assert.equal(completionEvidence('검증 완료. 12 passed',log({exitCode:1,content:'12 passed'}),workspace),false);
+ const read=transcript.replace('npm test','cat results.txt');
+ assert.equal(completionEvidence('검토 완료. `cat results.txt` 2 passed',read,workspace),false);
 });
 test('N3 SessionStart static prefix identical across different dynamic state',()=>{
  const context=p=>run('session_start',null,p).injectSteps[0].systemMessage.systemMessage;

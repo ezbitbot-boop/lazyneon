@@ -113,6 +113,8 @@ function failedSteps(p) {
 		if (CONTENT_TOOL_RE.test(name)) m = (s.status ? s.status === 'ERROR' : TOOL_ERROR_RE.test(body.slice(0, 300))) ? errText.match(FAILED_RE) || ['tool error'] : null;
 		else if (SCRIPT_RUN_RE.test(cmd)) m = body.replace(EXIT_CODE_RE, '').match(FAILED_RE);
 		else if (Number.isInteger(exitCode) && exitCode !== 0) m = [`exit code ${exitCode}`];
+		// Matching lines may themselves contain "not found" or other diagnostic text.
+		else if (exitCode === 0 && /^\s*(?:git\s+grep|rg|grep|ag)\b/i.test(cmd)) continue;
 		else if (READ_CMD_RE.test(cmd)) m = body.match(READ_FAIL_RE);
 		else m = body.match(FAILED_RE) || (/Test-Path/i.test(cmd) && TEST_PATH_FALSE_RE.test(body) ? ['Test-Path False'] : null);
 		if (m) out.push({ step: s.step_index, tool: name, what: (cmd || JSON.stringify(lastCall.args || {})).replace(/\s+/g, ' ').slice(0, 160), failure: m[0] });
@@ -144,7 +146,12 @@ async function main() {
 	} catch {
 		// 첫 기록
 	}
-	const fresh = failedSteps(p).filter((f) => !seen.has(`${conv}#${f.step}`));
+	const fresh = failedSteps(p).filter((f) => {
+		const key = `${conv}#${f.step}`;
+		if (seen.has(key)) return false;
+		if (f.step != null) seen.add(key);
+		return true;
+	});
 	if (fresh.length) {
 		if (ledger) {
 			try {

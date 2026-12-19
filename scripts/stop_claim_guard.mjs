@@ -280,16 +280,17 @@ export function completionEvidence(message, content, cwd) {
    }
   }
  }
- if ((message.match(FILE_EVIDENCE_RE) ?? []).some(file => (files.has(path.resolve(cwd, file)) || reads.has(path.resolve(cwd, file))))) return true;
- if ([...readCommands].some(command => message.includes('`' + command + '`'))) return true;
- if ([...message.matchAll(/\b[0-9a-f]{7,40}\b/gi)].some(m => [...commits].some(sha => sha.startsWith(m[0])))) return true;
  // Compare whole summaries so "2 passed" cannot match the tail of "12 passed".
  const summaries = text => (text.match(/(?<!\d[.,])\b(?:\d+(?:,\d{3})*\s+(?:passed|failed|skipped|pass|fail)|exit\s+0)\b/gi) ?? [])
   .map(result => result.toLowerCase().replaceAll(',', '').replace(/\s+/, ' '));
  const results = summaries(message);
- if (!results.length) return false;
- const observed = new Set(outputs.flatMap(summaries));
- return results.every(result => observed.has(result));
+ if (results.length) {
+  const observed = new Set(outputs.flatMap(summaries));
+  return results.every(result => observed.has(result));
+ }
+ if ((message.match(FILE_EVIDENCE_RE) ?? []).some(file => (files.has(path.resolve(cwd, file)) || reads.has(path.resolve(cwd, file))))) return true;
+ if ([...readCommands].some(command => message.includes('`' + command + '`'))) return true;
+ return [...message.matchAll(/\b[0-9a-f]{7,40}\b/gi)].some(m => [...commits].some(sha => sha.startsWith(m[0])));
 }
 
 const NORMAL_STOP_REASONS = new Set(['NO_TOOL_CALL', 'model_stop']);
