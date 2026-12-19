@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import test from "node:test";
@@ -6,6 +7,21 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skillDir = join(root, "skills", "diagram-design");
+
+test("diagram checks find the bundled style guide, controller and examples from the plugin root", () => {
+	for (const [script, args, summary] of [
+		["lint-skin.py", ["--all", "--baseline", "--quiet"], /[1-9]\d* file\(s\) checked/],
+		// The render CLI reads output-spec.md at import, before starting Chromium.
+		["lint-render.py", ["--help"], /--self-test/],
+		["verify-contrast.py", ["--quiet"], /OK verify-contrast: [1-9]\d* role checks/],
+		["verify-motion.py", ["--shipped"], /OK .*template-motion\.html/],
+	]) {
+		const result = spawnSync(process.platform === "win32" ? "python" : "python3",
+			[join(skillDir, "scripts", script), ...args], { cwd: root, encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" } });
+		assert.equal(result.status, 0, result.stdout + result.stderr);
+		assert.match(result.stdout, summary);
+	}
+});
 
 async function listMarkdown(dir) {
 	try {

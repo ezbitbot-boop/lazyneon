@@ -19,8 +19,8 @@ from urllib.parse import parse_qs, urlparse
 
 
 ROOT = Path(__file__).resolve().parent.parent
-STYLE_GUIDE = ROOT / "skills/diagram-design/references/style-guide.md"
-ASSET_DIR = ROOT / "skills/diagram-design/assets"
+STYLE_GUIDE = ROOT / "references/style-guide.md"
+ASSET_DIR = ROOT / "assets"
 BASELINE = ROOT / "scripts/lint-skin-baseline.txt"
 MOTION_TEMPLATE = ASSET_DIR / "template-motion.html"
 
@@ -514,7 +514,8 @@ def table_hexes(markdown, heading):
 
 def allowed_colors():
     markdown = STYLE_GUIDE.read_text(encoding="utf-8")
-    colors = table_hexes(markdown, "### Semantic roles")
+    # The earlier "Semantic roles (at a glance)" table has no color values.
+    colors = table_hexes(markdown, "### Semantic roles\n")
     colors.update(table_hexes(markdown, "### Series palette"))
     colors.update(table_hexes(markdown, "### Terminal skin"))
     colors.update({"#fff", "#ffffff"})
