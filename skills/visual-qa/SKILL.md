@@ -74,7 +74,8 @@ If the change touches both, run both capture tracks and feed both into the passe
 
 ### TUI
 
-- Capture plain (`tmux capture-pane -p > capture.txt`) and ANSI (`tmux capture-pane -e -p > capture-ansi.txt`) copies, run `npx -y tsx "$SKILL_DIR/scripts/cli.ts" tui-check capture.txt --cols <N>`, capture 3-frame interaction/scroll/load sequences (rest, ~100ms mid, settled) plus `prefers-reduced-motion: reduce` and mid-frame interruption passes, and never use animation to skip or pass a region.
+- Capture plain (`tmux capture-pane -p > capture.txt`) and ANSI (`tmux capture-pane -e -p > capture-ansi.txt`) copies, run `node "$SKILL_DIR/scripts/visual-qa.mjs" tui-check capture.txt --cols <N>`, capture 3-frame interaction/scroll/load sequences (rest, ~100ms mid, settled) plus `prefers-reduced-motion: reduce` and mid-frame interruption passes, and never use animation to skip or pass a region.
+  Key fields: `expectedColumns`, `lineCount`, `lineWidths`, `maxWidth`, `overflowLines[]`, `borderMisaligned`, `wideCharColumns[]`, `hasAnsi`.
 - Full TUI capture commands and motion/interruption capture rules: [references/capture-procedures.md](references/capture-procedures.md)
 
 ## The checklist - every item PASS, FAIL or N/A, proven by a named capture
@@ -97,6 +98,7 @@ If the change touches both, run both capture tracks and feed both into the passe
 ### Pass B - Visual fidelity and CJK precision (focused)
 
 - Dispatch read-only `Role: "Visual Fidelity & CJK Precision Reviewer"` (`TypeName: "self"`, `Model: "inherit"`) to verify checklist sections A–F across 390, 1440, and 1920 in light/dark and scrolled-end shots (every FAIL is BLOCKING), trace every `image-diff` hotspot or `tui-check` overflow/drift line, check pixel-perfect reference fidelity and side-by-side before/after pairs, enforce web/TUI CJK precision (orphaned particles/endings, split clauses/connectives, broken citations, unnatural heading wraps, tofu, clipped descenders, and wide-char column drift are blocking regardless of `similarityScore`), and verify 3D/canvas rendering.
+- TUI (tui-check): Check `overflowLines[]` against `expectedColumns` and inspect `borderMisaligned` and `wideCharColumns[]` against the capture.
 - Full Pass B subagent prompt and CJK defect catalog: [references/oracle-prompts.md](references/oracle-prompts.md)
 
 ### Pass C - Gemini 4 Neon vision pre-screen (fast, optional)
@@ -125,7 +127,7 @@ If the change touches both, run both capture tracks and feed both into the passe
 
 ## Reference evidence is not the verdict
 
-- Treat `image-diff` (`dimensionsMatch`, `diffRatio`, `similarityScore`, `alphaChannelIntact`, `hotspots[]`) and `tui-check` (`expectedColumns`, `lineCount`, `lineWidths`, `maxWidth`, `overflowLines[]`, `borderMisaligned`, `wideCharColumns[]`, `hasAnsi`) JSON outputs as reference evidence to aim reviewers, never as the verdict itself.
+- Treat `image-diff` (`dimensionsMatch`, `diffRatio`, `similarityScore`, `alphaChannelIntact`, `hotspots[]`) and `tui-check` JSON outputs as reference evidence to aim reviewers, never as the verdict itself.
 - Illustrative `image-diff` and `tui-check` JSON outputs: [references/capture-procedures.md](references/capture-procedures.md)
 
 ## Korean A4 Print / PDF & Screenshot Annotation QA

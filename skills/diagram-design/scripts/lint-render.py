@@ -91,8 +91,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
-ASSET_DIR = ROOT / "skills/diagram-design/assets"
-EXPORT_PNG = ROOT / "skills/diagram-design/scripts/export_png.py"
+ASSET_DIR = ROOT / "assets"
+EXPORT_PNG = ROOT / "scripts/export_png.py"
 
 VIEWPORT = {"width": 1600, "height": 1000}
 TOLERANCE = 1.0  # px of slop before page overflow counts, absorbs subpixel layout
@@ -1127,7 +1127,7 @@ def template_mobile_failures(context, template_paths=None):
     return failures
 
 
-OUTPUT_SPEC_DOC = ROOT / "skills/diagram-design/references/output-spec.md"
+OUTPUT_SPEC_DOC = ROOT / "references/output-spec.md"
 
 
 def output_spec_widest_preset():

@@ -113,6 +113,29 @@ test('R5 inline failed lookup is relayed without waiting for transcript',t=>{
  const dir=fixture(t);
  assert.match(JSON.stringify(dispatch({cwd:dir,conversationId:'inline',toolCall:{name:'grep_search',args:{query:'missing'}},tool_response:{content:'No results found'}},dir)),/LOOKUP GUARD/);
 });
+test('lookup relays structured shell failures with empty output exactly once',t=>{
+ const cwd=fixture(t);
+ const payload={cwd,conversationId:'lookup-exit',stepIdx:3,toolCall:{name:'exec_command',args:{cmd:'rg sample notes.txt'}},tool_response:{output:'',exit_code:1}};
+ assert.match(JSON.stringify(dispatch(payload,cwd)),/LOOKUP GUARD/);
+ const lookup=p=>run('lookup_guard.mjs',p,[],{LAZYNEON_LOOKUP_WARN:'1'}).stderr;
+ assert.doesNotMatch(lookup(payload),/LOOKUP GUARD/);
+ const ok={...payload,stepIdx:4,tool_response:{output:'sample',exit_code:0}};
+ assert.doesNotMatch(lookup(ok),/LOOKUP GUARD/);
+ const failed={...payload,stepIdx:5,toolCall:{name:'RunCommand',args:{CommandLine:'cat missing.txt'}},tool_response:{output:'',exitCode:2}};
+ assert.match(lookup(failed),/LOOKUP GUARD/);
+ const stderrOnly={...failed,stepIdx:6,tool_response:{stdout:'',stderr:'cat: missing.txt: No such file or directory'}};
+ assert.match(lookup(stderrOnly),/LOOKUP GUARD/);
+ // A host may have flushed the same result to the transcript before PostToolUse.
+ const transcriptPath=path.join(cwd,'transcript.jsonl');
+ fs.writeFileSync(transcriptPath,[
+  {type:'USER_INPUT'}, {type:'PLANNER_RESPONSE',tool_calls:[payload.toolCall]},
+  {type:'GENERIC',step_index:7,content:'',exit_code:1}
+ ].map(JSON.stringify).join('\n'));
+ assert.match(lookup({...payload,stepIdx:7,transcriptPath}),/LOOKUP GUARD/);
+ const rows=fs.readFileSync(path.join(cwd,'.lazyneon/lookups.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+ assert.deepEqual(rows.map(row=>row.what),['rg sample notes.txt','cat missing.txt','cat missing.txt','rg sample notes.txt']);
+ assert.doesNotMatch(lookup({...ok,stepIdx:8,tool_response:{output:'sample: not found',exit_code:0}}),/LOOKUP GUARD/);
+});
 test('R2b Argon/Carbon sessions refuse Neon-only work because no subagent tier reaches Neon', () => {
  for (const model of ['gemini-4-argon-high', 'gemini-4-carbon-xhigh']) {
   assert.match(getAction('gemini-4-neon-high', routing.roles, 'default', 'single', routing.subagent_tiers, model), /^refuse: needs gemini-4-neon-high; switch the model picker to Gemini 4 Neon/);

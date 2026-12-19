@@ -32,6 +32,21 @@ test("#given host modelName #when session starts #then runtime block quotes it a
 	assert.doesNotMatch(ctxOf(out), /Argon이라고 가정하지 말 것/);
 });
 
+test("SessionStart without an absolute workspace leaves launcher model state alone", (t) => {
+	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "lazyneon-launcher-"));
+	t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+	const file = path.join(cwd, ".lazyneon", "session-model.json");
+	const modelName = "gemini-4-neon-high";
+	const result = run(JSON.stringify({ modelName }), cwd);
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(ctxOf(JSON.parse(result.stdout)), /gemini-4-neon-high/);
+	assert.equal(fs.existsSync(file), false);
+	assert.equal(run(JSON.stringify({ cwd, modelName }), cwd).status, 0);
+	const previous = fs.readFileSync(file, "utf8");
+	assert.equal(run(JSON.stringify({ cwd: ".", workspacePaths: ["relative"] }), cwd).status, 0);
+	assert.equal(fs.readFileSync(file, "utf8"), previous);
+});
+
 test("#given no model in payload #when session starts #then model is unknown, never inferred", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lazyneon-nosession-"));
 	try {

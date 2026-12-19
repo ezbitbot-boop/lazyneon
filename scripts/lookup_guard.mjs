@@ -82,9 +82,10 @@ function failedSteps(p) {
 	const call = p.toolCall || (p.tool_name ? { name: p.tool_name, args: p.tool_input } : null);
 	const response = p.tool_response ?? p.toolResult ?? p.tool_result;
 	if (call && response !== undefined) {
-		const content = typeof response === 'string' ? response : response.content ?? response.output ?? response.stderr ?? JSON.stringify(response);
+		const content = typeof response === 'string' ? response : response?.content ?? response?.output ?? response?.stdout ?? JSON.stringify(response);
 		const step = p.stepIdx ?? p.step_index ?? `inline-${createHash('sha256').update(JSON.stringify([call,response])).digest('hex')}`;
-		steps.push({type:'PLANNER_RESPONSE', tool_calls:[call]}, {type:'GENERIC', step_index:step, content, status: response?.isError || response?.error ? 'ERROR' : response?.status});
+		steps.push({type:'PLANNER_RESPONSE', tool_calls:[call]}, {type:'GENERIC', step_index:step, content, stderr:response?.stderr,
+			exit_code: response?.exit_code ?? response?.exitCode, status: response?.isError || response?.error ? 'ERROR' : response?.status});
 	}
 	let start = 0;
 	for (let i = steps.length - 1; i >= 0; i--) if (steps[i].type === 'USER_INPUT') { start = i; break; }
@@ -100,16 +101,21 @@ function failedSteps(p) {
 		if (pending.length) lastCall = pending.shift();
 		if (!lastCall) continue;
 		const name = String(lastCall.name || '');
-		const cmd = String(lastCall.args?.CommandLine || lastCall.args?.command || '');
-		if (/run_command|exec_command|execute_command|bash|shell/i.test(name) && NON_LOOKUP_PRIMARY_RE.test(cmd)) continue;
-		if (!(LOOKUP_TOOL_RE.test(name) || (/run_command|exec_command|execute_command|bash|shell/i.test(name) && LOOKUP_CMD_RE.test(cmd)))) continue;
-		const body = String(s.content || '');
+		const cmd = String(lastCall.args?.CommandLine || lastCall.args?.command || lastCall.args?.cmd || '');
+		const shell = /run_?command|exec_command|execute_command|bash|shell/i.test(name);
+		if (shell && NON_LOOKUP_PRIMARY_RE.test(cmd)) continue;
+		if (!(LOOKUP_TOOL_RE.test(name) || (shell && LOOKUP_CMD_RE.test(cmd)))) continue;
+		const body = [s.content, s.stderr].filter(Boolean).join('\n');
 		const errText = `${s.error || ''}\n${body}`;
+		const exitCode = s.exit_code ?? s.exitCode;
 		let m;
 		// 단계 status 가 있으면 그것만 믿는다: 본문 첫머리에 'Encountered error …' 를 담은 파일(대화 기록 등)을 열어도 성공이다.
 		if (CONTENT_TOOL_RE.test(name)) m = (s.status ? s.status === 'ERROR' : TOOL_ERROR_RE.test(body.slice(0, 300))) ? errText.match(FAILED_RE) || ['tool error'] : null;
-		else if (READ_CMD_RE.test(cmd)) m = body.match(READ_FAIL_RE);
 		else if (SCRIPT_RUN_RE.test(cmd)) m = body.replace(EXIT_CODE_RE, '').match(FAILED_RE);
+		else if (Number.isInteger(exitCode) && exitCode !== 0) m = [`exit code ${exitCode}`];
+		// Matching lines may themselves contain "not found" or other diagnostic text.
+		else if (exitCode === 0 && /^\s*(?:git\s+grep|rg|grep|ag)\b/i.test(cmd)) continue;
+		else if (READ_CMD_RE.test(cmd)) m = body.match(READ_FAIL_RE);
 		else m = body.match(FAILED_RE) || (/Test-Path/i.test(cmd) && TEST_PATH_FALSE_RE.test(body) ? ['Test-Path False'] : null);
 		if (m) out.push({ step: s.step_index, tool: name, what: (cmd || JSON.stringify(lastCall.args || {})).replace(/\s+/g, ' ').slice(0, 160), failure: m[0] });
 	}
@@ -140,7 +146,12 @@ async function main() {
 	} catch {
 		// 첫 기록
 	}
-	const fresh = failedSteps(p).filter((f) => !seen.has(`${conv}#${f.step}`));
+	const fresh = failedSteps(p).filter((f) => {
+		const key = `${conv}#${f.step}`;
+		if (seen.has(key)) return false;
+		if (f.step != null) seen.add(key);
+		return true;
+	});
 	if (fresh.length) {
 		if (ledger) {
 			try {

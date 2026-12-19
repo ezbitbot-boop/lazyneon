@@ -24,11 +24,13 @@ export function sessionModel(payload = {}, env = process.env) {
 
 
 // Host reports are shared with subsequent CLI processes in this workspace.
-// A new SessionStart always replaces the previous report, including unknown.
-const statePath = payload => path.join(resolveWorkspace(payload), '.lazyneon', 'session-model.json');
+// Only the CLI can assume its process cwd is the workspace.
+const statePath = cwd => path.join(cwd, '.lazyneon', 'session-model.json');
 export function rememberSessionModel(payload = {}, env = process.env) {
  const model = sessionModel(payload, env);
- const file = statePath(payload);
+ const cwd = resolveWorkspace(payload, null);
+ if (!cwd) return model;
+ const file = statePath(cwd);
  fs.mkdirSync(path.dirname(file), {recursive:true});
  fs.writeFileSync(file, JSON.stringify({model, conversationId:payload.conversationId ?? payload.sessionId ?? null, recordedAt:Date.now()}), {mode:0o600});
  return model;
@@ -37,7 +39,7 @@ export function resolveSessionModel(payload = {}, env = process.env) {
  const direct = reportedModel(payload, env);
  if (direct !== null) return direct;
  try {
-  const state = JSON.parse(fs.readFileSync(statePath(payload), 'utf8'));
+  const state = JSON.parse(fs.readFileSync(statePath(resolveWorkspace(payload)), 'utf8'));
   const id = payload.conversationId ?? payload.sessionId;
   if (id && id !== state.conversationId) return 'unknown';
   if (!Number.isFinite(state.recordedAt) || Date.now()-state.recordedAt > 24*60*60*1000 || state.recordedAt > Date.now()) return 'unknown';

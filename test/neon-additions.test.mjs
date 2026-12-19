@@ -35,6 +35,25 @@ test('N2 Hydrogen claims schedule Neon verification before adoption',()=>{
  assert.equal(completionEvidence('100 passed',transcript('invoke_subagent'),process.cwd()),false);
  assert.equal(completionEvidence('100 passed',transcript('exec_command'),process.cwd()),true);
 });
+test('completion evidence matches whole test results and exit codes',()=>{
+ const timestamp=new Date().toISOString();
+ const log=result=>[
+  {type:'USER_INPUT',timestamp},
+  {type:'PLANNER_RESPONSE',timestamp,tool_calls:[{id:'t',name:'exec_command',args:{cmd:'npm test'}}]},
+  {type:'GENERIC',tool_call_id:'t',status:'SUCCESS',...result}
+ ].map(JSON.stringify).join('\n');
+ const transcript=log({content:'12 passed, 10 skipped\nexit 01'});
+ for(const claim of ['2 passed','0 skipped','exit 0','12 passed, 0 skipped']) {
+  assert.equal(completionEvidence('검증 완료. '+claim,transcript,workspace),false,claim);
+ }
+ assert.equal(completionEvidence('검증 완료. 12 passed, 10 skipped',transcript,workspace),true);
+ const receipt=log({exit_code:0,content:'1,012 passed'});
+ assert.equal(completionEvidence('검증 완료. 1012 passed, exit 0',receipt,workspace),true);
+ assert.equal(completionEvidence('검증 완료. 012 passed',receipt,workspace),false);
+ assert.equal(completionEvidence('검증 완료. 12 passed',log({exitCode:1,content:'12 passed'}),workspace),false);
+ const read=transcript.replace('npm test','cat results.txt');
+ assert.equal(completionEvidence('검토 완료. `cat results.txt` 2 passed',read,workspace),false);
+});
 test('N3 SessionStart static prefix identical across different dynamic state',()=>{
  const context=p=>run('session_start',null,p).injectSteps[0].systemMessage.systemMessage;
  const a=context({modelName:'gemini-4-neon-high',task:'count rows'}),b=context({modelName:'gemini-4-neon-xhigh',task:'implement 3 files'});

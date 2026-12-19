@@ -36,7 +36,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STYLE_GUIDE = ROOT / "skills/diagram-design/references/style-guide.md"
+STYLE_GUIDE = ROOT / "references/style-guide.md"
 
 SKINS = ("light", "dark")
 
@@ -102,7 +102,7 @@ def parse_tokens(markdown: str) -> tuple[dict[str, dict[str, str]], list[str]]:
     """Return ({skin: {role: raw cell}}, findings) from the Semantic roles table."""
     findings: list[str] = []
     tokens: dict[str, dict[str, str]] = {skin: {} for skin in SKINS}
-    start = markdown.find("### Semantic roles")
+    start = markdown.find("### Semantic roles\n")
     if start < 0:
         return tokens, ["style guide has no '### Semantic roles' table"]
 
