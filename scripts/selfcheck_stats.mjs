@@ -60,6 +60,16 @@ export function byModel(reasks) {
  return unmeasured?{...table,measurement:'측정 불가',unmeasured}:table;
 }
 
+function adjacentAnswer(steps, index, direction) {
+	for (let i = index + direction; i >= 0 && i < steps.length; i += direction) {
+		const step = steps[i];
+		if (step.type === 'USER_INPUT' || step.type === 'USER_MESSAGE' || step.source === 'USER' ||
+			step.role === 'user' || step.message?.role === 'user') break;
+		if (step.type === 'SYSTEM_MESSAGE' && BLOCK_RE.test(step.content)) break;
+		if (step.type === 'PLANNER_RESPONSE' && typeof step.content === 'string' && step.content.trim()) return step;
+	}
+}
+
 function collect(brainDir, since = '') {
 	const reasks = [];
 	const convs = fs.existsSync(brainDir) ? fs.readdirSync(brainDir) : [];
@@ -79,8 +89,8 @@ function collect(brainDir, since = '') {
 			const ts = String(s.created_at || '');
 			if (since && ts && ts < since) return;
 			const kinds = [...new Set([...text.matchAll(KIND_LINE_RE)].map((m) => m[1].split('(')[0].trim()))];
-			const next = steps.slice(i + 1).find((n) => n.type === 'PLANNER_RESPONSE' && typeof n.content === 'string' && n.content.trim());
-			const before=steps.slice(0,i).reverse().find(n=>n.type==='PLANNER_RESPONSE');
+			const next = adjacentAnswer(steps, i, 1);
+			const before = adjacentAnswer(steps, i, -1);
 			reasks.push({ conv, step: s.step_index ?? i, ts, kinds, outcome: next ? outcomeOf(next.content) : 'unknown', effect:measureEffect({before:before?.content,after:next?.content,model:next?.model,effort:next?.effort,task:next?.task,verification:next?.verification}) });
 		});
 	}
