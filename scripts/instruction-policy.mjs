@@ -6,9 +6,15 @@ import { protectedMaterials } from './protected-materials.mjs';
 export const GATE_ROLES = Object.freeze(['plan', 'final_review', 'security_audit', 'forensic_verdict', 'pii_inject_docfmt', 'verdict_review']);
 export const loadRouting = () => JSON.parse(fs.readFileSync(new URL('../skills/ulw/references/model-routing.json', import.meta.url), 'utf8'));
 
-export function instructionPath(file) {
+// Relative to the workspace root, folders above it become `..` and say nothing about a file.
+export function instructionPath(file, root) {
  if (typeof file !== 'string') return false;
- const name = file.replaceAll('\\', '/');
+ let name = file;
+ if (typeof root === 'string') {
+  const rel = path.relative(root, path.resolve(root, file));
+  if (rel && !path.isAbsolute(rel)) name = rel;
+ }
+ name = name.replaceAll('\\', '/');
  return /(?:^|\/)(?:(?:AGENTS|GEMINI|CLAUDE|SKILL|bible|instructions?|workflow|playbook)\.md|hooks\.json|plugin\.json)$/i.test(name)
   || /(?:^|\/)(?:rules|skills|playbooks?|config|workflows?|commands|prompts|instructions)\/.+/i.test(name);
 }
@@ -16,7 +22,7 @@ export function instructionPath(file) {
 export function integrityPlan(options, routing) {
  const { role, changed_files = [], deleted_files = [], delegation } = options;
  if (!GATE_ROLES.includes(role) && role !== 'worker_verification'
-  && !changed_files.some(instructionPath) && !deleted_files.some(instructionPath)) return null;
+  && !changed_files.some(f => instructionPath(f, options.cwd)) && !deleted_files.some(f => instructionPath(f, options.cwd))) return null;
  const inputs = options.evidence_roots?.length ? { ...options, instruction_files: activeInstructions(options) } : options;
  if (delegation === 'forbidden' || protectedMaterials(options.task ?? options.prompt ?? '', inputs, [role])) {
   return { status: 'in_session', delegation: 'forbidden' };
@@ -30,7 +36,7 @@ export function integrityPlan(options, routing) {
 export function activeInstructions({ cwd, instruction_files, changed_files = [], deleted_files = [] }) {
  const common = ['AGENTS.md', 'GEMINI.md', 'CLAUDE.md', 'bible.md', 'rules/AGENTS.md', '.github/copilot-instructions.md'];
  const active = instruction_files ?? (cwd ? common.filter(name => fs.existsSync(path.resolve(cwd, name))) : []);
- return [...new Set([...active, ...changed_files.filter(instructionPath)])].filter(name => !deleted_files.includes(name));
+ return [...new Set([...active, ...changed_files.filter(f => instructionPath(f, cwd))])].filter(name => !deleted_files.includes(name));
 }
 
 // Read only explicitly scoped text. A model-supplied citation never opens a file.

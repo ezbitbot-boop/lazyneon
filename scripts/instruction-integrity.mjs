@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { isMainModule } from './is-main.mjs';
 import { settings } from './settings.mjs';
 import { isOrchestratorModel } from './model-tiers.mjs';
 import { resolveSessionModel } from './session-model.mjs';
 import { scanMaterials } from './injection_scan.mjs';
 import { citationLocation } from './lazyel-citation.mjs';
-import { activeInstructions, instructionSources, integrityPlan, loadRouting, precheck } from './instruction-policy.mjs';
+import { activeInstructions, instructionPath, instructionSources, integrityPlan, loadRouting, precheck } from './instruction-policy.mjs';
+import { runState } from './run-policy.mjs';
 
 const LIMIT = 3;
 const verdicts = ['충돌', '중복', '잔존', 'U'];
@@ -44,6 +47,25 @@ function validateFindings(items, documents, round) {
 
 const quotedMaterials = documents => scanMaterials([...documents].map(([source, text]) => ({ source, text })));
 
+// Rounds spent on one instruction change persist in the task's run state, so re-running a gate cannot reset the cap.
+// The change is the reviewed file set plus declared instruction deletions; a pass clears its count.
+const runFile = (cwd, run) => path.join(cwd, '.lazyneon', 'runs', run + '.json');
+function changeKey(cwd, documents, deleted = []) {
+ const gone = deleted.filter(name => instructionPath(name, cwd)).map(name => path.relative(cwd, path.resolve(cwd, name)).split(path.sep).join('/'));
+ return createHash('sha256').update(JSON.stringify([...new Set([...documents.keys(), ...gone])].sort())).digest('hex');
+}
+function readRun(file) {
+ try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
+}
+function spendRounds(file, change, round) {
+ const run = readRun(file);
+ const rounds = { ...run.integrity_rounds };
+ if (round) rounds[change] = Math.max(rounds[change] ?? 0, round);
+ else delete rounds[change];
+ fs.mkdirSync(path.dirname(file), { recursive: true });
+ fs.writeFileSync(file, JSON.stringify({ id: path.basename(file, '.json'), ...run, integrity_rounds: rounds }, null, 2), { mode: 0o600 });
+}
+
 function reviewRequest(context, snapshot, round) {
  const { documents, digest } = snapshot;
  const candidates = precheck(documents);
@@ -64,21 +86,27 @@ function start(options, cwd, routing) {
  const session = resolveSessionModel(options);
  if (!isOrchestratorModel(session, routing) || !/-(?:high|xhigh)$/.test(session)) return unresolved(0, 'Neon high 세션 확인 필요');
  if (isOrchestratorModel(plan.model, routing)) throw Error('integrity requires an independent reviewer');
- return reviewRequest({ files, session, model: plan.model }, snapshot, 1);
+ const run = runState(cwd, options);
+ const change = changeKey(cwd, snapshot.documents, options.deleted_files);
+ const spent = readRun(run.file).integrity_rounds?.[change] ?? 0;
+ if (spent >= LIMIT) return { status: 'human_review', round: spent, findings: [], reason: '같은 지침 변경에 검토 3회를 이미 사용함. 사람에게 보고' };
+ return reviewRequest({ files, session, model: plan.model, run: run.id, change }, snapshot, spent + 1);
 }
 
 // The parent retains state between calls. Only response comes from the read-only reviewer.
 function advance(state, response, cwd, routing) {
- const { phase, files, round, digest, model, session, findings } = state;
+ const { phase, files, round, digest, model, session, findings, run, change } = state;
  if (!settings().instructionIntegrity) return { status: 'skipped', reason: 'disabled' };
  if (!Number.isInteger(round) || round < 1 || round > LIMIT || model !== routing.integrity.model
-  || !/-(?:high|xhigh)$/.test(model) || !isOrchestratorModel(session, routing) || !/-(?:high|xhigh)$/.test(session)) {
+  || !/-(?:high|xhigh)$/.test(model) || !isOrchestratorModel(session, routing) || !/-(?:high|xhigh)$/.test(session)
+  || ![run, change].every(id => /^[a-f0-9]{64}$/.test(id ?? ''))) {
   throw Error('invalid integrity state or model');
  }
  if (phase === 'repair' && round < LIMIT) {
   const remaining = files.filter(name => !response?.deleted_files?.includes(name));
-  return reviewRequest({ files: remaining, session, model }, instructionSources(cwd, remaining), round + 1);
+  return reviewRequest({ files: remaining, session, model, run, change }, instructionSources(cwd, remaining), round + 1);
  }
+ if (phase === 'review') spendRounds(runFile(cwd, run), change, round);
  const snapshot = instructionSources(cwd, files);
  if (digest !== snapshot.digest) return unresolved(round, '검토 중 원문 변경');
  if (response?.model !== (phase === 'review' ? model : session)
@@ -87,6 +115,7 @@ function advance(state, response, cwd, routing) {
  if (phase === 'review') {
   if (!Array.isArray(response.findings)) return unresolved(round, 'findings 누락');
   const result = validateFindings(response.findings, snapshot.documents, round);
+  if (result.status === 'passed') spendRounds(runFile(cwd, run), change, 0);
   if (result.status !== 'confirm') return result;
   const materials = quotedMaterials(snapshot.documents);
   return { ...result, state: { ...state, phase: 'confirm', findings: result.findings },
@@ -94,20 +123,20 @@ function advance(state, response, cwd, routing) {
  }
  if (phase !== 'confirm' || !Array.isArray(response.verdicts) || response.verdicts.length !== findings.length
   || !findings.every((f, i) => f.verdict === response.verdicts[i])) return unresolved(round, 'Neon 재검토 불일치', findings);
- return { status: 'repair', round, findings, state: { phase: 'repair', files, round, session, model } };
+ return { status: 'repair', round, findings, state: { phase: 'repair', files, round, session, model, run, change } };
 }
 
 // No model client or command execution. The host supplies observed model IDs and owns all edits.
 export async function runIntegrity(options, adapter = {}, routing = loadRouting()) {
  const cwd = options.cwd ?? process.cwd();
- let result = start(options, cwd, routing);
- while (result.state) {
-  const invoke = adapter[result.status];
-  if (typeof invoke !== 'function') return result;
-  const response = await invoke(structuredClone(result.request ?? result.findings));
+ let result = start(options, cwd, routing), repaired = false;
+ while (result.state && typeof adapter[result.status] === 'function') {
+  repaired ||= result.status === 'repair';
+  const response = await adapter[result.status](structuredClone(result.request ?? result.findings));
   result = advance(result.state, response, cwd, routing);
  }
- return result;
+ // A repair in this call invalidates materials the caller prepared before it.
+ return repaired ? { ...result, repaired } : result;
 }
 
 if (isMainModule(import.meta.url)) {

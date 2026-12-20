@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
-import {guardRun,recordReplan,resumeRun,quotaDecision} from './run-policy.mjs';
+import {guardRun,recordReplan,resumeRun,quotaDecision,runState} from './run-policy.mjs';
 import {classifyTask} from './classify-task.mjs';
 import {resolveWorkspace} from './workspace-path.mjs';
 import {isMainModule} from './is-main.mjs';
@@ -16,12 +15,12 @@ function observeUsage(payload) {
  const cwd=resolveWorkspace(payload,null);
  if(!cwd||withinPath(cwd,fileURLToPath(new URL('..',import.meta.url)))) return {blocked:false,warning:'[미확인] explicit non-plugin workspace required; state not saved'};
  const dir=path.join(cwd,'.lazyneon'),runs=path.join(dir,'runs');
- const task=typeof payload.task==='string'?payload.task:payload.run?.id??'host-invocation';
- const id=createHash('sha256').update(JSON.stringify([payload.conversationId??'',task])).digest('hex');
- const stateFile=path.join(runs,id+'.json');
+ const {id,task,file:stateFile}=runState(cwd,payload);
  const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
  const routing=JSON.parse(fs.readFileSync(new URL('../skills/ulw/references/model-routing.json',import.meta.url),'utf8'));
- let run=fs.existsSync(stateFile)?read(stateFile):{id,task,scope:[task],unresolved:[],next:'execute',replans:[],usage:classifyTask(task,payload).usage};
+ let run=fs.existsSync(stateFile)?read(stateFile):null;
+ // Integrity review may have created the run with only its own round counts.
+ if(!Array.isArray(run?.replans)) run={id,task,scope:[task],unresolved:[],next:'execute',replans:[],usage:classifyTask(task,payload).usage,...run,replans:[]};
  const ledgerFile=path.join(dir,'replans.jsonl');
  const ledger=fs.existsSync(ledgerFile)?fs.readFileSync(ledgerFile,'utf8').split('\n').filter(Boolean).map(JSON.parse).filter(r=>r.id===id).map(r=>r.replan):[];
  if(ledger.length>run.replans.length) run.replans=ledger;
@@ -32,7 +31,7 @@ function observeUsage(payload) {
   const resumed=resumeRun(payload.resume_checkpoint,quota,routing.quota_guard);
   if(resumed.run.id!==id) throw Error('checkpoint task mismatch');
   run={...resumed.run,replans:run.replans.length>=resumed.run.replans.length?run.replans:resumed.run.replans,
-   checkpoint:run.checkpoint,quota_blocked:run.quota_blocked??resumed.run.quota_blocked};
+   checkpoint:run.checkpoint,quota_blocked:run.quota_blocked??resumed.run.quota_blocked,integrity_rounds:run.integrity_rounds};
  }
  fs.mkdirSync(runs,{recursive:true});
  let cap_reached=false;
