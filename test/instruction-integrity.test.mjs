@@ -27,9 +27,11 @@ function fixture(t, text = conflict) {
  const write = content => fs.writeFileSync(path.join(cwd, file), content);
  write(text);
  const scope = { cwd, role: 'implementation', changed_files: [file], modelName: neon };
+ // Each call is a separate instruction change unless the test names the run; rounds persist per run.
+ let calls = 0;
  const run = async (adapter, options = scope, config = routing) => {
   const { runIntegrity } = await import('../scripts/instruction-integrity.mjs');
-  return runIntegrity(options, adapter, config);
+  return runIntegrity({ conversationId: `fixture-${++calls}`, ...options }, adapter, config);
  };
  return { cwd, scope, write, run };
 }
@@ -266,4 +268,65 @@ test('a verbatim citation of a JSON or quoted-text line verifies when wrapped in
   assert.equal(result.status, 'unresolved');
   assert.match(result.failures[0], /검증 실패/);
  }
+});
+
+test('the three-review cap holds across gate re-executions for the same instruction change', async t => {
+ const { cwd } = fixture(t);
+ const options = { cwd, instruction_files: [file], modelName: neon, conversationId: 'cap', task: 'edit rules' };
+ const rounds = [];
+ const integrity = { review: req => { rounds.push(req); return review(); }, confirm: agree };
+ const gate = extra => executeGate(routing.roles, 'plan', assert.fail, { ...options, ...extra, integrity });
+ // No repair adapter: each execution stops for a manual edit and the parent re-runs the gate.
+ for (const [status, round] of [['repair', 1], ['repair', 2], ['human_review', 3], ['human_review', 3]]) {
+  const result = await gate();
+  assert.equal(result.reason, 'instruction_integrity');
+  assert.deepEqual([result.integrity.status, result.integrity.round], [status, round]);
+ }
+ assert.equal(rounds.length, 3);
+ const saved = fs.readdirSync(path.join(cwd, '.lazyneon', 'runs'));
+ assert.equal(saved.length, 1);
+ const stateFile = path.join(cwd, '.lazyneon', 'runs', saved[0]);
+ // The usage guard shares the run file and keeps the counts.
+ const { usageGuard } = await import('../scripts/usage_guard.mjs');
+ assert.doesNotMatch(String(usageGuard({ cwd, conversationId: 'cap', task: 'edit rules' }).warning), /미확인/);
+ const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+ assert.deepEqual([Object.values(state.integrity_rounds), state.replans], [[3], []]);
+ assert.equal((await gate()).integrity.status, 'human_review');
+ // Another task starts its own count; a pass clears the count for the next change.
+ assert.equal((await gate({ task: 'other' })).integrity.round, 1);
+ fs.writeFileSync(path.join(cwd, file), normal);
+ const clean = { review: () => review([]) };
+ assert.equal((await executeGate(routing.roles, 'plan', model => ({ model, status: 'passed', evidence: ['ok'] }),
+  { ...options, task: 'other', integrity: clean })).integrity.round, 2);
+ fs.writeFileSync(path.join(cwd, file), conflict);
+ assert.equal((await gate({ task: 'other' })).integrity.round, 1);
+});
+
+test('folders above the workspace root do not make a file an instruction file', async t => {
+ const { instructionPath } = await import('../scripts/instruction-policy.mjs');
+ const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-parent-'));
+ t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+ const cwd = path.join(parent, 'config', 'prompts', 'app');
+ fs.mkdirSync(path.join(cwd, 'src'), { recursive: true });
+ fs.mkdirSync(path.join(cwd, 'rules'));
+ const source = path.join(cwd, 'src', 'a.js');
+ fs.writeFileSync(source, 'export const a = 1;\n');
+ assert.equal(instructionPath(source, cwd), false);
+ assert.equal(instructionPath(path.join(cwd, 'rules', 'a.md'), cwd), true);
+ assert.equal(instructionPath(path.join(parent, 'config', 'notes.txt'), cwd), false);
+ assert.equal(instructionPath(path.join(parent, 'other', 'config', 'x.json'), cwd), true);
+ assert.equal(instructionPath(path.join(parent, 'AGENTS.md'), cwd), true);
+ const { runIntegrity } = await import('../scripts/instruction-integrity.mjs');
+ const result = await runIntegrity({ cwd, role: 'implementation', changed_files: [source], modelName: neon }, { review: assert.fail }, routing);
+ assert.deepEqual([result.status, result.reason], ['skipped', 'unrelated']);
+ const feedback = fileURLToPath(new URL('../scripts/post_tool_feedback.mjs', import.meta.url));
+ const hook = (args, target) => spawnSync(process.execPath, [feedback, ...args], {
+  cwd, encoding: 'utf8', env: { ...process.env, LAZYNEON_FEEDBACK_DIR: cwd },
+  input: JSON.stringify({ conversationId: 'parent', cwd, toolCall: { name: 'write_file', args: { Path: target, Content: 'x' } } }),
+ }).stdout;
+ const batch = ['batch', './scripts/markdown_structure_guard.mjs'];
+ hook(batch, source);
+ assert.doesNotMatch(hook(['inject']), /instruction-integrity/);
+ hook(batch, path.join(cwd, 'rules', 'a.md'));
+ assert.match(hook(['inject']), /instruction-integrity/);
 });

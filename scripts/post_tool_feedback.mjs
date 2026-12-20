@@ -19,6 +19,7 @@ import { shellWrites } from './shell_targets.mjs';
 import { hookTargets, isReadOnlyTool } from './hook_targets.mjs';
 import { instructionPath } from './instruction-policy.mjs';
 import { settings } from './settings.mjs';
+import { resolveWorkspace } from './workspace-path.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -161,7 +162,8 @@ async function batch(argv) {
 	if (!guards.length) print({});
 	let parsed; try { parsed = JSON.parse(raw); } catch {}
 	const allTargets = hookTargets([{ text: raw, parsed }]);
-	if (guards.some(g => path.basename(g) === 'markdown_structure_guard.mjs') && allTargets.some(instructionPath) && settings().instructionIntegrity) {
+	const workspace = resolveWorkspace(parsed, null) ?? undefined;
+	if (guards.some(g => path.basename(g) === 'markdown_structure_guard.mjs') && allTargets.some(t => instructionPath(t, workspace)) && settings().instructionIntegrity) {
 		queueResult({ status: 0, integrity: true }, 'instruction-integrity.mjs', raw);
 	}
 	// Only explicit write semantics warrant an unchecked diagnostic. Unknown scripts are not assumed writes.

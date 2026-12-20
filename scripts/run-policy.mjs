@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 export const promotionReasons=['failed_verification','interface_change','conflicting_evidence'];
+// One run per conversation and task: <workspace>/.lazyneon/runs/<id>.json, shared by the usage guard and integrity review.
+export function runState(cwd,payload={}) {
+ const task=typeof payload.task==='string'?payload.task:payload.run?.id??'host-invocation';
+ const id=createHash('sha256').update(JSON.stringify([payload.conversationId??'',task])).digest('hex');
+ return {id,task,file:path.join(cwd,'.lazyneon','runs',id+'.json')};
+}
 function promotionEvidence(promotion,gate) {
  if(!promotionReasons.includes(promotion?.reason)||!gate||promotion.gate!==gate||!Array.isArray(promotion.evidence)) return [];
  return promotion.evidence;

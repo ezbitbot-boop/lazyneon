@@ -282,7 +282,7 @@ export async function executeGate(roles, roleName, run, options = {}) {
   return { status: 'refused', reason: 'instruction_integrity', integrity, attempts };
  }
  // A repair invalidates pre-edit materials, handoff fingerprints and worker receipts.
- if (integrity.round > 1) return { status: 'refused', reason: 'integrity_reverify', integrity, attempts };
+ if (integrity.repaired) return { status: 'refused', reason: 'integrity_reverify', integrity, attempts };
  const models = [promoted(options.promotion,{cwd:options.cwd,gate:roleName,receipts:options.receipts}) ? "gemini-4-neon-xhigh" : "gemini-4-neon-high"];
  // Latency/unavailability does not justify an automatic duplicate call.
  for (const model of models) {
