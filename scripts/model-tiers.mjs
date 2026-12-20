@@ -25,7 +25,7 @@ export function modelFamily(model) {
 
 /** Element codename inside a model family: "gemini-4-neon" → "neon"; "gemini-3.8-flash" → "flash". */
 export function elementName(model) {
-	return modelFamily(model).replace(/^gemini-\d+(?:\.\d+)?-/, "");
+	return modelFamily(model).replace(/^gemini-(?:\d+(?:\.\d+)?-)?/, "");
 }
 
 /** Tier of any model id, via the alias table first and the name pattern second; never throws. */
@@ -49,7 +49,7 @@ function displayElement(model) {
 		.replace(/^models\//, "")
 		.replace(/\s*\(([^)]*)\)\s*$/, "-$1")
 		.replace(/[\s_]+/g, "-");
-	s = s.replace(/^orchestrator-/, "").replace(/^gemini-\d+(?:\.\d+)?-/, "").replace(/-(low|medium|high|xhigh)$/, "").replace(/-orchestrator$/, "");
+	s = s.replace(/^orchestrator-/, "").replace(/^gemini-(?:\d+(?:\.\d+)?-)?/, "").replace(/-(low|medium|high|xhigh)$/, "").replace(/-orchestrator$/, "");
 	return /^[a-z][a-z0-9.-]*$/.test(s) ? s : "";
 }
 

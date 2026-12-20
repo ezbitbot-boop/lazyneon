@@ -22,9 +22,11 @@ export function protectedMaterials(prompt,payload={},matchedKinds=[]) {
   }
  };
  visit(payload.materials);visit(payload.paths);visit(payload.files);
+ visit(payload.changed_files);visit(payload.instruction_files);visit(payload.deleted_files);
  return texts.some(text=>{
   const p=normalized(text);
   return signals.test(p)||/(?:^|\/)(?:evidence|증거)(?:\/|$)/i.test(p)
+   ||/(?:^|\/)config\/issuer\.json$/i.test(path.posix.normalize(p))
    ||roots.some(root=>typeof root==='string'&&under(p,normalized(root),cwd));
  });
 }

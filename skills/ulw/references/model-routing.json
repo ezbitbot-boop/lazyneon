@@ -5,6 +5,10 @@
 	"common_rule": "코드·문서·증거에 대한 주장마다 파일:줄(또는 해시·오프셋) 근거를 붙인다. 배율·건수·합계·diff 통계·오류 메시지 같은 구체 값은 실행한 명령 출력에서만 적고, 확인하지 못했으면 '추정'이라고 표시한다.",
 	"common_rule_source": "false-claims-1115: 5,251 claims, repeats were invented run commands (3), comments trusted over code (2), unexecuted numbers (3)",
 	"how_to_revise": "Edit this file only. /ulw reads it at the start of a task; no code or rules change needed. Record the evidence in docs/model-routing.md.",
+	"integrity": {
+		"model": "gemini-helium-high",
+		"note": "Read-only instruction review only. Lazyel flash tier, high or xhigh. Require the actual model and level from the host. The generic flash alias remains Hydrogen."
+	},
 	"subagent_tiers": {
 		"flash": "gemini-4-hydrogen",
 		"pro": "gemini-4-hydrogen",
@@ -12,7 +16,7 @@
 	},
 	"model_aliases": {
 		"flash-lite": ["lite", "gluon"],
-		"flash": ["hydrogen"],
+		"flash": ["hydrogen", "helium"],
 		"pro": ["argon", "carbon", "neon", "cobalt", "krypton"],
 		"other": ["ultra"]
 	},
@@ -20,6 +24,7 @@
 	"model_colors": {
 		"neon": "#FF4E1A",
 		"hydrogen": "#FF5FA2",
+		"helium": "#FFB58A",
 		"argon": "#B66BFF",
 		"krypton": "#CFC4FF",
 		"carbon": "#4A5160",

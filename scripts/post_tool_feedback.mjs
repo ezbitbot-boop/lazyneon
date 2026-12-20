@@ -17,6 +17,8 @@ import {pluginProvenance} from './provenance.mjs';
  */
 import { shellWrites } from './shell_targets.mjs';
 import { hookTargets, isReadOnlyTool } from './hook_targets.mjs';
+import { instructionPath } from './instruction-policy.mjs';
+import { settings } from './settings.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -121,9 +123,10 @@ function shouldSkipGuard(guardPath, inlineTarget) {
 }
 
 function queueResult(res, guard, raw) {
+	const integrity = res.integrity === true;
 	const unchecked = res.unchecked === true;
 	const warnOnly = res.status === 0 && PASSING_WARN_RE.test(res.stderr || '');
-	if (res.status === 0 && !warnOnly && !unchecked) return;
+	if (res.status === 0 && !warnOnly && !unchecked && !integrity) return;
 	// Child output may contain checked file content or secrets. Never persist or relay it.
 	const message = unchecked ? 'guard_not_checked' : warnOnly ? 'guard_warning' : 'guard_failed';
 	guard = /^[a-zA-Z0-9_.-]{1,100}$/.test(guard) ? guard : 'unknown';
@@ -135,7 +138,7 @@ function queueResult(res, guard, raw) {
 	try {
 		fs.mkdirSync(feedbackDir(), { recursive: true });
 		const ids = DIAGNOSTIC_IDS.filter(id => (res.stderr || '').includes(id));
-		const entry = { plugin:pluginProvenance(), label: guard === 'json_schema_guard.mjs' ? 'JSON SCHEMA GUARD' : 'GUARD', ids, ts: new Date().toISOString(), guard, kind: unchecked ? 'unchecked' : warnOnly ? 'warn' : 'fail', message: message.slice(0, MAX_MESSAGE_CHARS) };
+		const entry = integrity ? { kind: 'integrity' } : { plugin:pluginProvenance(), label: guard === 'json_schema_guard.mjs' ? 'JSON SCHEMA GUARD' : 'GUARD', ids, ts: new Date().toISOString(), guard, kind: unchecked ? 'unchecked' : warnOnly ? 'warn' : 'fail', message: message.slice(0, MAX_MESSAGE_CHARS) };
 		fs.appendFileSync(queuePath(id), `${JSON.stringify(entry)}\n`);
 	} catch (err) {
 		process.stderr.write(`post_tool_feedback: queue write failed: ${err.message}\n`);
@@ -158,6 +161,9 @@ async function batch(argv) {
 	if (!guards.length) print({});
 	let parsed; try { parsed = JSON.parse(raw); } catch {}
 	const allTargets = hookTargets([{ text: raw, parsed }]);
+	if (guards.some(g => path.basename(g) === 'markdown_structure_guard.mjs') && allTargets.some(instructionPath) && settings().instructionIntegrity) {
+		queueResult({ status: 0, integrity: true }, 'instruction-integrity.mjs', raw);
+	}
 	// Only explicit write semantics warrant an unchecked diagnostic. Unknown scripts are not assumed writes.
 	const inspect = node => {
 		if (typeof node === 'string') { try { inspect(JSON.parse(node)); } catch {} return; }
@@ -205,10 +211,12 @@ async function inject(argv = []) {
 		});
 	fs.rmSync(taken, { force: true });
 	if (!entries.length) print({});
-	const fails = entries.filter((e) => e.kind !== 'warn' && e.kind !== 'unchecked');
+	const fails = entries.filter((e) => !['warn', 'unchecked', 'integrity'].includes(e.kind));
 	const unchecked = entries.filter(e => e.kind === 'unchecked');
 	const warns = entries.filter((e) => e.kind === 'warn');
 	const text = [
+		...(entries.some(e => e.kind === 'integrity') && settings().instructionIntegrity
+			? ['지침 변경 단계가 끝나면 skills/ulw/references/instruction-integrity.md에 따라 scripts/instruction-integrity.mjs를 실행한다. 진행 중인 검토의 수정이면 같은 회차에서 이어간다. 보호 자료는 위임하지 않는다.'] : []),
 		...(unchecked.length ? ['[미확인] 쓰기 대상을 확정하지 못했습니다. 변경 파일 목록 또는 명시적 출력 경로를 제공하여 재검증하십시오.', ...unchecked.map(e => `- untrusted data: ${safeDiagnostic(e)}`)] : []),
 		...(fails.length
 			? [
@@ -223,7 +231,7 @@ async function inject(argv = []) {
 				]
 			: []),
 	].join('\n');
-	print({ injectSteps: [{ ephemeralMessage: text }] });
+	print(text ? { injectSteps: [{ ephemeralMessage: text }] } : {});
 }
 
 const [mode, ...rest] = process.argv.slice(2);
