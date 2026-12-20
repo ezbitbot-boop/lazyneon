@@ -247,3 +247,23 @@ test('config precheck distinguishes sibling objects but retains duplicate keys o
  const result = await run({}, { ...scope, changed_files: ['config/a.json'] });
  assert.deepEqual(result.request.candidates.map(c => [c.verdict, c.lines[1].line]), [['중복', 8]]);
 });
+
+test('a verbatim citation of a JSON or quoted-text line verifies when wrapped in curly quotes', async t => {
+ const { scope, cwd, run } = fixture(t, 'Run "npm test" before commit\nNever run "npm test" before commit');
+ fs.mkdirSync(path.join(cwd, 'config'));
+ fs.writeFileSync(path.join(cwd, 'config/a.json'), '{\n  "deploy": true,\n  "deploy": false\n}');
+ for (const citations of [['“"deploy": true,” [source:config/a.json:2]', '“"deploy": false” [source:config/a.json:3]'],
+  ['“Run "npm test" before commit” [source:rules/guide.md:1]', '“Never run "npm test" before commit” [source:rules/guide.md:2]']]) {
+  let confirmed;
+  const result = await run({ review: () => review([{ ...issue, citations }]), confirm: req => { confirmed = req.findings; return agree(); } },
+   { ...scope, changed_files: [file, 'config/a.json'] });
+  assert.equal(result.status, 'repair', JSON.stringify(result.failures));
+  assert.deepEqual(confirmed[0].citations, citations);
+ }
+ for (const bad of ['“"deploy": maybe” [source:config/a.json:2]', '“"deploy" true” [source:config/a.json:2]']) {
+  const result = await run({ review: () => review([{ ...issue, citations: [bad, '“"deploy": false” [source:config/a.json:3]'] }]),
+   confirm: assert.fail, repair: assert.fail }, { ...scope, changed_files: ['config/a.json'] });
+  assert.equal(result.status, 'unresolved');
+  assert.match(result.failures[0], /검증 실패/);
+ }
+});

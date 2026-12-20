@@ -6,7 +6,9 @@ export function citationLocation(line, documents) {
  if (typeof line !== 'string' || /[\r\n]/.test(line)) return null;
  const match = /\[(?:source|출처):\s*([^\]:]+):(\d+)\]$/i.exec(line);
  if (!match) return null;
- const quote = /^["“]([^"“”]+)["”]\s*$/.exec(line.slice(0, match.index))?.[1];
+ // JSON keys and quoted commands contain straight quotes; curly delimiters may enclose them verbatim.
+ const quoted = /^(?:“([^“”]+)”|["“]([^"“”]+)["”])\s*$/.exec(line.slice(0, match.index));
+ const quote = quoted?.[1] ?? quoted?.[2];
  const file = match[1].replace(/^\.\//, '');
  const number = Number(match[2]);
  const source = documents.get(file)?.split(/\r?\n/)[number - 1];
