@@ -19,6 +19,7 @@ const flag = value => {
 
 // key → default and how the existing environment variables decide it (undefined = env silent).
 export const SETTINGS = {
+	instructionIntegrity: { default: true, env: 'LAZYNEON_INSTRUCTION_INTEGRITY', fromEnv: env => { const v = flag(env.LAZYNEON_INSTRUCTION_INTEGRITY); return v === undefined ? undefined : v !== 'off'; } },
 	writeChunkGuard: { default: true, env: 'LAZYNEON_DISABLE_WRITE_CHUNK_GUARD', fromEnv: env => { const v = flag(env.LAZYNEON_DISABLE_WRITE_CHUNK_GUARD); return v === undefined ? undefined : v !== '1'; } },
 	selfCheck: { default: true, env: 'LAZYNEON_SELF_CHECK', fromEnv: env => { const v = flag(env.LAZYNEON_SELF_CHECK); return v === undefined ? undefined : v !== 'off'; } },
 	offline: { default: false, env: 'LAZYNEON_OFFLINE', fromEnv: env => { const v = flag(env.LAZYNEON_OFFLINE); return v === undefined ? undefined : v === '1'; } },

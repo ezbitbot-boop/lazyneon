@@ -130,3 +130,8 @@ insane-search, https://github.com/fivetaku/insane-search,
 commit 82211894339e45e7e848c54d47ef4743460bd5df.
 Copyright (c) 2026 fivetaku. MIT License; see LICENSES/insane-search-MIT.txt.
 Exact source mapping and excluded bypass methods: skills/ulw-research/ATTRIBUTION.md.
+
+Instruction review citations (scripts/lazyel-citation.mjs):
+Lazyel 0.3.3, referenceFaults in lib/run.mjs, lines 1880–1940.
+https://github.com/ezbitbot-boop/lazyel/blob/38cb09a19feadc1143951e503cec7cee9095f7fe/lib/run.mjs#L1880-L1940
+Copyright (c) 2026 ezbitbot-boop. MIT License. See LICENSES/lazyel-MIT.txt.

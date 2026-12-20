@@ -26,7 +26,7 @@ const cleanEnv = extra => {
 	return { ...env, ...extra };
 };
 const run = (script, payload, env) => spawnSync(process.execPath, [path.join(root, 'scripts', script)], { cwd: root, encoding: 'utf8', input: JSON.stringify(payload), env });
-const OFF = { writeChunkGuard: false, selfCheck: false, offline: true, updateCheck: false };
+const OFF = { instructionIntegrity: false, writeChunkGuard: false, selfCheck: false, offline: true, updateCheck: false };
 
 test('config defaults apply when there is no file and no environment', t => {
 	const s = settings({ LAZYNEON_CONFIG: path.join(tmp(t), 'missing.json') });
@@ -45,8 +45,8 @@ test('config file overrides defaults and the environment overrides the file', t 
 		assert.equal(fromFile[key], OFF[key], key);
 		assert.equal(fromFile.source[key], 'file', key);
 	}
-	const fromEnv = settings({ LAZYNEON_CONFIG, LAZYNEON_DISABLE_WRITE_CHUNK_GUARD: '0', LAZYNEON_SELF_CHECK: 'on', LAZYNEON_OFFLINE: '0', LAZYNEON_NO_UPDATE_CHECK: '0' });
-	assert.deepEqual({ ...Object.fromEntries(Object.keys(OFF).map(k => [k, fromEnv[k]])) }, { writeChunkGuard: true, selfCheck: true, offline: false, updateCheck: true });
+	const fromEnv = settings({ LAZYNEON_CONFIG, LAZYNEON_INSTRUCTION_INTEGRITY: 'on', LAZYNEON_DISABLE_WRITE_CHUNK_GUARD: '0', LAZYNEON_SELF_CHECK: 'on', LAZYNEON_OFFLINE: '0', LAZYNEON_NO_UPDATE_CHECK: '0' });
+	assert.deepEqual({ ...Object.fromEntries(Object.keys(OFF).map(k => [k, fromEnv[k]])) }, { instructionIntegrity: true, writeChunkGuard: true, selfCheck: true, offline: false, updateCheck: true });
 	assert.ok(Object.values(fromEnv.source).every(source => source === 'env'));
 	const envOff = settings({ LAZYNEON_CONFIG: configWith(t, { writeChunkGuard: true, selfCheck: true, offline: false, updateCheck: true }), LAZYNEON_DISABLE_WRITE_CHUNK_GUARD: '1', LAZYNEON_SELF_CHECK: 'OFF', LAZYNEON_OFFLINE: '1', LAZYNEON_NO_AUTO_UPDATE: '1' });
 	assert.deepEqual([envOff.writeChunkGuard, envOff.selfCheck, envOff.offline, envOff.updateCheck], [false, false, true, false]);
@@ -69,7 +69,7 @@ test('config reader reports defects instead of throwing and cannot switch other 
 	assert.equal(config.problems.length, 4, config.problems.join('\n'));
 	assert.ok(config.problems.some(p => p.includes('"offline"')));
 	for (const key of ['evidenceGuard', 'stopGuard', 'secretGuard']) assert.ok(config.problems.some(p => p.includes(key)), key);
-	assert.deepEqual(Object.keys(SETTINGS).sort(), ['offline', 'selfCheck', 'updateCheck', 'writeChunkGuard']);
+	assert.deepEqual(Object.keys(SETTINGS).sort(), ['instructionIntegrity', 'offline', 'selfCheck', 'updateCheck', 'writeChunkGuard']);
 });
 
 test('config file disables the write chunk guard, and the environment can re-enable it', t => {

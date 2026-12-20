@@ -324,7 +324,7 @@ function modelTiers() {
 		add("antigravity.model_tiers", "fail", `model-routing.json 읽기 실패: ${e.message}`);
 		return;
 	}
-	const configured = [];
+	const configured = [routing.integrity?.model];
 	for (const role of Object.values(routing.roles ?? {})) for (const field of ["model", "fallback"]) if (typeof role[field] === "string") configured.push(role[field]);
 	for (const family of Object.values(routing.subagent_tiers ?? {})) if (typeof family === "string" && /^gemini-/.test(family)) configured.push(family);
 	for (const family of Object.values(routing.tier_models ?? {})) if (typeof family === "string") configured.push(family);

@@ -43,6 +43,8 @@ Delegate for 3+ independent modules/files/verification lanes, broad research (`$
 
 **Subagent mechanism:** `flash` runs parallel Hydrogen execution workers. `pro` is labelled Neon but the host runs it as Hydrogen XHigh (antigravity-cli #1824, #1710), so no subagent tier reaches Neon: Neon gates run in the Neon session itself, and a non-Neon session refuses them. Sensitive work (PII, security audit, forensic verdict, evidence) is never delegated to subagents or an Orchestrator session. `inherit` preserves the host model. No emergency model fallback: at 0% quota, checkpoint and stop.
 
+지침·워크플로 변경 단계 직후와 게이트·워커 채택 전에는 파일 수와 관계없이 `skills/ulw/references/instruction-integrity.md`를 따른다. 읽기 전용 검토자는 일반 워커와 별도다. 보호 자료는 위임하지 않는다.
+
 **Worker prompt contract** (every `Prompt`):
 
 ```text

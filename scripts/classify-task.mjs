@@ -13,20 +13,9 @@ import { resolveSessionModel } from './session-model.mjs';
  */
 import { modelFamily, elementName, elementStone, tierOf, poolPlan, planCallsPerStep, isOrchestratorModel, sameConfiguredModel } from './model-tiers.mjs';
 import { isMainModule } from './is-main.mjs';
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
-function loadRouting() {
-	return JSON.parse(
-		fs.readFileSync(
-			path.join(ROOT, "skills", "ulw", "references", "model-routing.json"),
-			"utf8",
-		),
-	);
-}
+import { GATE_ROLES, integrityPlan, loadRouting } from './instruction-policy.mjs';
+import { runIntegrity } from './instruction-integrity.mjs';
+import { settings } from './settings.mjs';
 
 // Optional host JSON and piped prompts must never wait for EOF on an idle pipe.
 async function readInput() {
@@ -195,7 +184,7 @@ const LEVELS = ["low", "medium", "high", "xhigh"];
 export function thinkingTier(model) {
 	return LEVELS.indexOf((model ?? "").match(/-(low|medium|high|xhigh)$/)?.[1]);
 }
-export const GATE_ROLES = Object.freeze(["plan", "final_review", "security_audit", "forensic_verdict", "pii_inject_docfmt", "verdict_review"]);
+export { GATE_ROLES };
 export function isGate(roles, roleName) {
 	return GATE_ROLES.includes(roleName) || Boolean(roles[roleName]?.never?.length);
 }
@@ -283,11 +272,22 @@ export async function executeGate(roles, roleName, run, options = {}) {
  }
  let materials;
  try {materials=scanMaterials(options.materials??[]);} catch(error) {return {status:'refused',reason:'invalid_gate_materials',attempts};}
+ let integrity;
+ try {
+  integrity = await runIntegrity({ ...options, role: roleName }, options.integrity);
+ } catch (error) {
+  return { status: 'refused', reason: 'instruction_integrity', error: error.message, attempts };
+ }
+ if (!['passed', 'skipped', 'in_session'].includes(integrity.status)) {
+  return { status: 'refused', reason: 'instruction_integrity', integrity, attempts };
+ }
+ // A repair invalidates pre-edit materials, handoff fingerprints and worker receipts.
+ if (integrity.round > 1) return { status: 'refused', reason: 'integrity_reverify', integrity, attempts };
  const models = [promoted(options.promotion,{cwd:options.cwd,gate:roleName,receipts:options.receipts}) ? "gemini-4-neon-xhigh" : "gemini-4-neon-high"];
  // Latency/unavailability does not justify an automatic duplicate call.
  for (const model of models) {
   let result;
-  try { result = await run(model, { role: roleName, prompt: role.prompt, materials, ...(options.supports_previous_interaction_id&&options.previous_interaction_id?{previous_interaction_id:options.previous_interaction_id}:{}) }); }
+  try { result = await run(model, { role: roleName, prompt: role.prompt, materials, integrity, ...(options.supports_previous_interaction_id&&options.previous_interaction_id?{previous_interaction_id:options.previous_interaction_id}:{}) }); }
   catch (error) { result = { status: "unavailable", error: String(error.message ?? error) }; }
   if (result?.continuation_token || result?.finish_reason === "CONTINUATION") {
    if (typeof options.continue !== "function") return {status:"refused",reason:"continuation_adapter_required",attempts};
@@ -300,7 +300,7 @@ export async function executeGate(roles, roleName, run, options = {}) {
   if(result?.finish_reason&&result.finish_reason!=='STOP') return refused();
   if (result?.status === "unavailable") continue;
   if (result?.model === model && result.status === "passed" && Array.isArray(result.evidence) && result.evidence.length > 0) {
-   return { status: "passed", attempts, verdict: result };
+   return { status: "passed", attempts, verdict: result, integrity };
   }
   return refused();
  }
@@ -437,7 +437,13 @@ export function classifyTask(prompt, hostPayload = {}) {
   action: act(documentInput.model, 'default', 'single')
    + '; use original Office/ODF input directly when host supports it; conversion only as fallback' });
  // Every planned step names its element stone next to the model id.
- for (const step of steps) step.model_stone = stone(step.model);
+ const enabled = settings().instructionIntegrity;
+ for (const step of steps) {
+  step.model_stone = stone(step.model);
+  const plan = enabled && integrityPlan({ ...hostPayload, task: prompt, role: step.role,
+   delegation: hydrogenExcluded ? 'forbidden' : hostPayload.delegation }, routing);
+  if (plan) step.integrity = plan;
+ }
  // Classification schedules work; pending is never a passed review.
 	const gateResults = [];
 	for (const step of steps) {

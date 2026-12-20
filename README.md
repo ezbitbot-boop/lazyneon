@@ -121,6 +121,7 @@ notepad "$cfg\local.json"
 
 | 항목 | 기본 | `false`/`true`로 바꾸면 | 같은 뜻의 환경변수 |
 |---|---|---|---|
+| `instructionIntegrity` | `true` | `false`로 두면 지침 무결성 검토를 끈다 | `LAZYNEON_INSTRUCTION_INTEGRITY=off` |
 | `writeChunkGuard` | `true` | `false`: 한 번에 큰 파일 쓰기(250줄·24KB 초과) 차단을 끈다 | `LAZYNEON_DISABLE_WRITE_CHUNK_GUARD=1` |
 | `selfCheck` | `true` | `false`: 답변 자기 점검(추가 턴)을 끈다 | `LAZYNEON_SELF_CHECK=off` |
 | `offline` | `false` | `true`: 코어의 업데이트 확인·수동 update·웹 조회 스킬·doctor 실시간 검사를 끈다 | `LAZYNEON_OFFLINE=1` |
@@ -128,7 +129,7 @@ notepad "$cfg\local.json"
 
 우선순위는 **환경변수 > 설정 파일 > 기본값**이다. 환경변수를 설정해 두었다면 파일보다 그 값이 이긴다. 다른 위치의 파일을 쓰려면 `LAZYNEON_CONFIG`에 경로를 준다. `config/local.json`은 Git이 무시하는 파일이라 업데이트로 덮어써지지 않는다.
 
-설정 파일로 끌 수 있는 것은 위 네 가지뿐이다. 증거·비밀·출처 관련 가드와 아래 삭제 방지 가드는 일부러 끌 수 없게 했다. 다른 항목을 적으면 무시하고 doctor에 경고로 표시한다.
+설정 파일로 끌 수 있는 것은 위 다섯 가지뿐이다. 증거·비밀·출처 관련 가드와 아래 삭제 방지 가드는 일부러 끌 수 없게 했다. 다른 항목을 적으면 무시하고 doctor에 경고로 표시한다.
 
 ### 증상별 해결
 
@@ -162,6 +163,20 @@ notepad "$cfg\local.json"
 ## 자기 점검의 추가 턴과 비용
 
 Stop 단계의 자기 점검은 기본으로 켜져 있다. 최종 답변에 근거 확인이 필요해 보이는 문장(예: "전부", "모두", 출처 없는 수치, 조회 실패 뒤의 "없다")이 있으면 답을 끝내지 않고 AI에게 그 문장만 도구 결과와 다시 대조하게 한다(`scripts/stop_claim_guard.mjs`). 한 요청에 **최대 2번** 추가 턴이 생기고 그만큼 사용량(쿼터)이 늘어난다. 실제 증가량은 측정하지 않았다 [미측정]. 같은 종류의 문장은 한 요청에서 다시 묻지 않는다. 끄려면 설정 파일에서 `selfCheck`를 `false`로 둔다. 끄면 확인 없이 답이 바로 나간다. 완료 근거 검사(`LAZYNEON_STOP_GUARD`)는 이와 별개이며 기본은 observe(기록만)다.
+
+## 지침과 워크플로 무결성 검토
+
+기본으로 켜져 있다. `rules/`, `skills/`, `playbooks/`, `config/`, `.github/workflows/` 등에서 지침을 바꾼 단계가 끝날 때와 계획·검토 게이트 및 워커 결과 채택 전에 적용한다. 파일 쓰기 훅은 다음 호출에 검토를 알린다. 실제 검토는 [실행 절차](skills/ulw/references/instruction-integrity.md)에 따라 Neon 세션이 진행한다.
+
+같은 규칙 키와 상반된 지시를 로컬에서 먼저 찾는다. Helium high는 한 회차에 한 번씩 지침 전체와 후보를 읽고 중복·충돌·옛 지시 잔존을 찾는다. [Lazyel 0.3.3의 인용 대조](https://github.com/ezbitbot-boop/lazyel/blob/38cb09a19feadc1143951e503cec7cee9095f7fe/lib/run.mjs#L1880-L1940)를 재사용해 `“원문” [source:파일:줄]`이 해당 줄에 그대로 있는지 확인한다. 가짜 인용은 검증 실패로 기록하고 근거가 약하면 알 수 없음(`U`)으로 남긴다. 둘 다 고치지 않는다. Neon high도 같은 판정을 내린 항목만 수정하고 다시 읽는다. 세 번째 검토에도 남은 문제는 사람에게 보고한다.
+
+검토 모델은 [라우팅 표](skills/ulw/references/model-routing.json)의 `integrity.model`로 정한다. 호스트에서 실제 모델과 high 이상 수준을 확인해야 한다. 일반 워커는 Hydrogen을 유지한다. 보호 자료는 Neon 단독 세션에서 검토하며 자동 수정하지 않는다. 끄려면 `config/local.json`에 `"instructionIntegrity": false`를 지정한다. [제안 출처](https://www.threads.com/@itemcurator_threads/post/DhI-psLE2nF)
+
+### Instruction and workflow integrity
+
+Enabled by default after instruction changes and before gates and worker acceptance. A write hook reminds the parent to run the [review procedure](skills/ulw/references/instruction-integrity.md). After a local duplicate-key and opposing-directive scan, Helium high checks the batch for duplicates, conflicts and obsolete instructions. Lazyel checks each exact quote against its cited line. Invalid citations and weak evidence (`U`) never authorize edits. Only findings independently confirmed by Neon high can be fixed. Recheck after edits and report unresolved findings to a human on review three.
+
+Set `instructionIntegrity` to `false` in `config/local.json` to disable. The host must confirm the configured `integrity.model` and its high or xhigh level. Hydrogen remains the default worker. Protected work stays in the Neon session without delegation or automatic edits.
 
 ## 구성
 
@@ -267,7 +282,7 @@ node scripts/dataviz-render.mjs skills/dataviz/templates/histogram.vl.json histo
 | SessionStart | `scripts/session_start.mjs` | 런타임 블록 주입(세션 모델, 플러그인 경로, 범위 잠금, 고정 식별자, 설정 파일 상태), 하루 한 번 업데이트 안내 | 아니오 | 업데이트 안내만 `updateCheck`/`offline` |
 | PreToolUse (모든 도구) | `scripts/write_chunk_guard.mjs` | 한 번에 250줄·24KB 넘는 쓰기 차단. 페이로드 모양을 모르거나 검사 오류면 경고만 하고 통과 | 막음(크기 초과만) | `writeChunkGuard` |
 | PreToolUse (모든 도구) | `scripts/destructive_guard.mjs` | 드라이브 루트·홈 폴더·작업 폴더 밖을 지우는 `rm -rf`, `Remove-Item -Recurse -Force`, `rd /s`, `del /s`, `format`, `diskpart` 차단. 판단이 안 되면 차단 | 막음 | 끌 수 없음 |
-| PostToolUse (모든 도구) | `scripts/post_tool_feedback.mjs batch` → `markdown_structure_guard.mjs`, `json_schema_guard.mjs` | 쓰기 직후 마크다운 구조·사고 블록 누출, JSON 스키마 검사 | 경고 | — |
+| PostToolUse (모든 도구) | `scripts/post_tool_feedback.mjs batch` → `markdown_structure_guard.mjs`, `json_schema_guard.mjs` | 쓰기 직후 마크다운 구조·사고 블록 누출, JSON 스키마 검사 및 지침 변경 알림 | 경고 | 지침 알림만 `instructionIntegrity` |
 | PostToolUse (읽기·검색·셸) | `scripts/post_tool_feedback.mjs batch` → `lookup_guard.mjs` | 실패하거나 0건인 조회를 "없다"로 넓히지 않게 경고 | 경고 | `LAZYNEON_LOOKUP_WARN=0` |
 | Stop | `scripts/stop_claim_guard.mjs` | 근거 없는 완료 선언 기록(observe), 위험한 문장 자기 점검(최대 2번 추가 턴) | 자기 점검만 | `selfCheck` |
 | Stop | `scripts/reply_format_guard.mjs` | 한국어 답변 상투어·장식 점검 | 경고 | `LAZYNEON_REPLY_GUARD=off` |
@@ -294,6 +309,7 @@ Windows에서는 doctor의 live RPC 진단을 지원하지 않으며 정적 검�
 | 변수 | 기본 및 의미 |
 |---|---|
 | `LAZYNEON_STOP_GUARD` | observe: 완료 근거 판정 기록. enforce: 근거 없는 완료 차단 |
+| `LAZYNEON_INSTRUCTION_INTEGRITY` | on이면 지침 무결성 검토, off이면 해제 |
 | `LAZYNEON_SELF_CHECK` | on: 위험 주장 재확인. off: 자기 점검 해제 |
 | `LAZYNEON_TRUSTED_HOST` | 설치자가 버전·출처·제한을 확인해 훅 환경에 설정하는 JSON. 기본 미설정이며 tool payload에서 복사 금지. [형식](docs/model-routing.md) |
 | `LAZYNEON_MAX_WRITE_BYTES` | 24576: 단일 쓰기 바이트 상한 |

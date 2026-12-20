@@ -21,7 +21,7 @@ SessionStart의 `플러그인 경로:` 절대경로를 아래 `<플러그인 경
 
 검증 실패·인터페이스 변경·상충 근거가 있으면 아래 승격 전달 절차로 `promotion.json`을 만들고 같은 명령에 `< promotion.json`을 붙여 재분류한다.
 
-- `action`: 게이트 작업은 충분한 Neon 티어에서 `proceed in session`이다. 기본은 Neon high이며 근거 있는 승격 시에만 `xhigh 권장, high로 진행`, 미보고 수준은 `[미확인]` 안내 후 진행한다. 비-Neon 세션의 Neon 전용 작업은 위임하지 않고 거부한다(`refuse: … switch the model picker to Gemini 4 Neon`): `pro` 서브에이전트는 이름과 달리 Hydrogen XHigh로 실행되어(antigravity-cli #1824, #1710) Neon에 닿는 서브에이전트 티어가 없다. 사용자에게 모델 선택기에서 Gemini 4 Neon을 고르라고 안내하고 멈춘다. 비게이트 작업은 세션 및 워커 조건에 따라 진행·위임(`flash` = Hydrogen 실행 워커)·거절한다. sensitive 작업에는 `apply v2 flag/fail rule`이 붙는다.
+- `action`: 게이트 작업은 충분한 Neon 티어에서 `proceed in session`이다. 기본은 Neon high이며 근거 있는 승격 시에만 `xhigh 권장, high로 진행`, 미보고 수준은 `[미확인]` 안내 후 진행한다. 비-Neon 세션의 Neon 전용 작업은 위임하지 않고 거부한다(`refuse: … switch the model picker to Gemini 4 Neon`): `pro` 서브에이전트는 이름과 달리 Hydrogen XHigh로 실행되어(antigravity-cli #1824, #1710) Neon에 닿는 서브에이전트 티어가 없다. 사용자에게 모델 선택기에서 Gemini 4 Neon을 고르라고 안내하고 멈춘다. 비게이트 작업은 세션 및 워커 조건에 따라 진행·위임(`flash` = Hydrogen 실행 워커)·거절한다. sensitive 작업에는 `apply v3 flag/fail rule`이 붙는다.
 - `delegation: "forbidden"`: 개인정보·민감정보·보안 감사·포렌식 판정·증거 작업이다. 서브에이전트(`invoke_subagent`, 어떤 `Model`이든)와 Orchestrator 세션으로 넘기지 않고, 모든 단계를 지금의 Gemini 4 Neon 단독 세션에서 직접 처리한다. 세션이 Neon이 아니거나 Orchestrator면 분류기가 거부한다.
 - `verified_path`: Neon은 `unverified-neon`으로 표시한다. 과거 Argon pro 경로의 검증은 Neon에 승계하지 않는다. 다른 중첩 호출은 `unverified-nested`이다.
 - `routing_note` / `routing_status`: 미측정·출처 안내를 보고에 포함한다. `worker_model`은 병렬 실행/게이트 역할에 따른 제안 모델이다.
@@ -50,6 +50,10 @@ SessionStart의 `플러그인 경로:` 절대경로를 아래 `<플러그인 경
 - **계획 승인 게이트 (`ulw-plan` / 대규모 설계 요청 시)**: 사용자가 명시적으로 계획 검토를 요청했거나 비가역적 아키텍처 변경(DB 마이그레이션, 공용 API 파괴 등)인 경우 수정할 파일 목록과 검증 명령을 간결히 제시해 승인받은 뒤 즉시 실행한다. 이때 세션 사고 수준을 HIGH로 올려 달라고 한 번 요청한다(서브에이전트에서는 설정 불가).
 
 ---
+
+### 지침 무결성 검토
+
+`steps[].integrity`가 있으면 게이트·워커 결과 채택 전에 [지침 검토 절차](references/instruction-integrity.md)를 실행한다. 지침·워크플로 파일이 바뀐 단계 직후에도 변경 목록을 대조해 같은 절차를 실행한다. 훅 알림이 빠지거나 파일이 1개여도 적용한다. 검토 전용 모델 배정은 아래 일반 구현 워커 수와 별개다. 위임 금지와 예산 제한은 그대로 따른다.
 
 ### 게이트 입력 주입문 사전 검사
 
