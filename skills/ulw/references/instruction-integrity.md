@@ -37,7 +37,7 @@ node "<플러그인 경로>/scripts/instruction-integrity.mjs" < input.json
 {"model":"gemini-4-neon-high","verdicts":["충돌"]}
 ```
 
-문제가 없을 때는 `findings: []`를 반환한다. [Lazyel의 referenceFaults](https://github.com/ezbitbot-boop/lazyel/blob/38cb09a19feadc1143951e503cec7cee9095f7fe/lib/run.mjs#L1880-L1940)처럼 읽은 파일에서 1부터 센 해당 줄에 인용문이 연속해서 있는지 확인한다. 공백과 대소문자를 바꾸지 않는다. 지침 검토에서는 설정·워크플로 파일도 허용하며 지적마다 인용을 요구한다. 다른 두 줄을 인용해야 충돌·중복·잔존을 확정할 수 있다. 잔존은 옛 지시와 이를 대체한 규칙을 함께 제시한다.
+문제가 없을 때는 `findings: []`를 반환한다. [Lazyel의 referenceFaults](https://github.com/ezbitbot-boop/lazyel/blob/38cb09a19feadc1143951e503cec7cee9095f7fe/lib/run.mjs#L1880-L1940)처럼 읽은 파일에서 1부터 센 해당 줄에 인용문이 연속해서 있는지 확인한다. 공백과 대소문자를 바꾸지 않는다. JSON 키처럼 원문에 곧은 따옴표(`"`)가 있으면 `“ ”`로 감싸 그대로 인용한다. 지침 검토에서는 설정·워크플로 파일도 허용하며 지적마다 인용을 요구한다. 다른 두 줄을 인용해야 충돌·중복·잔존을 확정할 수 있다. 잔존은 옛 지시와 이를 대체한 규칙을 함께 제시한다.
 
 ## 결과 처리
 
